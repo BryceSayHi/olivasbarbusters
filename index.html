@@ -2,46 +2,60 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Bar Game</title>
+<title>Oliva's Bar Busters</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #111; display: flex; align-items: center; justify-content: center; }
-  canvas { image-rendering: pixelated; width: min(960px, 100vw, calc(100vh * 4 / 3)); aspect-ratio: 4 / 3; background: #000; }
-  #help { position: fixed; top: 8px; left: 8px; color: #ccc; font: 12px monospace; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; display: flex; align-items: center; justify-content: center; }
+  canvas { width: min(100vw, calc(100vh * 4 / 3)); width: min(100vw, calc(100dvh * 4 / 3)); aspect-ratio: 4 / 3; background: #000; touch-action: none; }
 </style>
 </head>
 <body>
-<div id="help">WASD / arrows = move &middot; E / Space = talk / confirm &middot; H = show hitboxes</div>
 <canvas id="c" width="960" height="720"></canvas>
 <script>
 const SCALE = 3;
 
+const VOL_KEY = "barGame.volume";
+const VOL = (() => {
+  const v = { music: 1, sfx: 1 };
+  try {
+    const s = JSON.parse(localStorage.getItem(VOL_KEY) || "null");
+    if (s) for (const k of ["music", "sfx"]) if (typeof s[k] === "number" && isFinite(s[k])) v[k] = Math.min(1, Math.max(0, s[k]));
+  } catch (e) {}
+  return v;
+})();
+function saveVolume() { try { localStorage.setItem(VOL_KEY, JSON.stringify(VOL)); } catch (e) { console.warn("Could not save volume", e); } }
+function applyVolumes() {
+  if (laughSound) laughSound.volume = VOL.sfx;
+  if (clickSound) clickSound.volume = VOL.sfx;
+  for (const a of musicAudio) if (a) a.volume = MUSIC.volume * VOL.music * music.duck;
+}
+
 const LAYERS = [
-  ["bar_J_4.png", "bar_j_4.png"],                                              
-  ["bar_J.png", "bar_J_1.png", "bar_j_1.png", "bar_j.png"],                                                 
-  ["bar_J_2.png", "bar_j_2.png"],                                                           
-  ["bar_J_3.png", "bar_j_3.png"],                                                           
+  ["bar_J_4.png", "bar_j_4.png"],
+  ["bar_J.png", "bar_J_1.png", "bar_j_1.png", "bar_j.png"],
+  ["bar_J_2.png", "bar_j_2.png"],
+  ["bar_J_3.png", "bar_j_3.png"],
 ];
-const TEAL_LAYER = 3;                                                                                         
-const JACE_LAYER = 2;                                                                                                 
-const DOOR_LAYER = 0;                                                                          
+const TEAL_LAYER = 3;
+const JACE_LAYER = 2;
+const DOOR_LAYER = 0;
 
 const WALLS = [
-  {x: 0,   y: 0,   w: 320, h: 52},                    
-  {x: 0,   y: 0,   w: 12,  h: 240},              
-  {x: 308, y: 0,   w: 12,  h: 240},               
-  {x: 0,   y: 228, w: 320, h: 12},                 
+  {x: 0,   y: 0,   w: 320, h: 52},
+  {x: 0,   y: 0,   w: 12,  h: 240},
+  {x: 308, y: 0,   w: 12,  h: 240},
+  {x: 0,   y: 228, w: 320, h: 12},
 ];
 const COUNTER = [
-  {x: 60, y: 36, w: 25,  h: 70},                                               
-  {x: 60, y: 66, w: 250, h: 40},                                             
+  {x: 60, y: 36, w: 25,  h: 70},
+  {x: 60, y: 66, w: 250, h: 40},
 ];
 const TABLES = [];
 for (const cx of [84, 135, 186, 237, 288]) {
-  TABLES.push({x: cx - 20, y: 147, w: 40, h: 43});                      
-  TABLES.push({x: cx - 5,  y: 134, w: 10, h: 12});                 
-  TABLES.push({x: cx - 5,  y: 190, w: 10, h: 18});                 
+  TABLES.push({x: cx - 20, y: 147, w: 40, h: 43});
+  TABLES.push({x: cx - 5,  y: 134, w: 10, h: 12});
+  TABLES.push({x: cx - 5,  y: 190, w: 10, h: 18});
 }
-const TEAL_GUY_BODY = {x: 172, y: 104, w: 12, h: 6};                                                                      
+const TEAL_GUY_BODY = {x: 172, y: 104, w: 12, h: 6};
 const SOLIDS = [...WALLS, ...COUNTER, ...TABLES, TEAL_GUY_BODY];
 
 const player = { x: 150, y: 130, w: 12, h: 18, speed: 1.4 };
@@ -50,56 +64,56 @@ function feetRect(px, py) {
   return { x: px + (player.w - FEET.w) / 2, y: py + player.h - FEET.h, w: FEET.w, h: FEET.h };
 }
 
-let scene = "bar";                                       
+let scene = "bar";
 
 const SPEAK_LAYERS = [
-  ["bar_1_1.png", "Bar_1_1.png", "bar_1.png", "Bar_1.png"],                                                                                                                    
-  ["bar_2.png", "Bar_2.png"],                                         
-  ["bar_3.png", "Bar_3.png"],                                   
-  ["bar_4.png", "Bar_4.png"],                                   
-  ["bar_5.png", "Bar_5.png"],                                                      
+  ["bar_1_1.png", "Bar_1_1.png", "bar_1.png", "Bar_1.png"],
+  ["bar_2.png", "Bar_2.png"],
+  ["bar_3.png", "Bar_3.png"],
+  ["bar_4.png", "Bar_4.png"],
+  ["bar_5.png", "Bar_5.png"],
 ];
 const BAND_SRC = [["band_1.png", "Band_1.png"], ["Band_2.png", "band_2.png"]];
-const BAND_MS = 400;                                                                                 
+const BAND_MS = 400;
 
-const FRANK_DOOR = { x: 30, footY: 163 };                                                                                                         
-const SPEAK_SPAWN = { x: 24, y: 116 };                                                                                               
-const DOOR_EXIT = { x: 21, y: 50, w: 19, h: 6 };                                                                                        
-const SPEAK_DOOR_GAP = { x: 21, y: 160, w: 19, h: 3, color: "#211a19" };                                                                                                             
-const FADE_MS = 400;                                                                   
+const FRANK_DOOR = { x: 30, footY: 163 };
+const SPEAK_SPAWN = { x: 24, y: 116 };
+const DOOR_EXIT = { x: 21, y: 50, w: 19, h: 6 };
+const SPEAK_DOOR_GAP = { x: 21, y: 160, w: 19, h: 3, color: "#211a19" };
+const FADE_MS = 400;
 
-const DOOR_WINDOW = { x: 24, y: 26, w: 13, h: 7 };                                              
-const WINDOW_EYES = { w: 3, h: 2, y: 28, xs: [26, 31] };                                                 
+const DOOR_WINDOW = { x: 24, y: 26, w: 13, h: 7 };
+const WINDOW_EYES = { w: 3, h: 2, y: 28, xs: [26, 31] };
 const PEEK = {
-  zoom: 8,                                
-  anchorY: 250,                                                                                 
-  inMs: 700,                                                                 
-  laughMs: 4000,                                                                          
-  eyeFadeMs: 500,                                           
-  afterMs: 1000,                                                          
-  outMs: 600,                                
+  zoom: 8,
+  anchorY: 250,
+  inMs: 700,
+  laughMs: 4000,
+  eyeFadeMs: 500,
+  afterMs: 1000,
+  outMs: 600,
 };
-const LAUGH_SRC = "laugh.mp3";                                                                 
+const LAUGH_SRC = "laugh.mp3";
 const laughSound = (() => { try { const a = new Audio(LAUGH_SRC); a.preload = "auto"; return a; } catch (e) { return null; } })();
 function playLaugh() {
   if (!laughSound) return;
   try { laughSound.currentTime = 0; const p = laughSound.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
 }
-const peek = { state: "none", t0: 0, eyes: 0 };                                                  
+const peek = { state: "none", t0: 0, eyes: 0 };
 
 const SPEAK_WALLS = [
-  { x: 0,   y: 0,   w: 320, h: 52 },                    
-  { x: 0,   y: 0,   w: 11,  h: 240 },              
-  { x: 310, y: 0,   w: 10,  h: 240 },               
-  { x: 0,   y: 229, w: 320, h: 11 },                 
-  { x: 0,   y: 160, w: 60,  h: 80 },                                                                      
+  { x: 0,   y: 0,   w: 320, h: 52 },
+  { x: 0,   y: 0,   w: 11,  h: 240 },
+  { x: 310, y: 0,   w: 10,  h: 240 },
+  { x: 0,   y: 229, w: 320, h: 11 },
+  { x: 0,   y: 160, w: 60,  h: 80 },
 ];
 const SPEAK_FURNITURE = [
-  { x: 77,  y: 44,  w: 22,  h: 16 },             
-  { x: 100, y: 36,  w: 25,  h: 70 },                                                 
-  { x: 100, y: 66,  w: 210, h: 40 },                                
-  { x: 60,  y: 196, w: 17,  h: 34 },                              
-  { x: 200, y: 155, w: 110, h: 75 },                                            
+  { x: 77,  y: 44,  w: 22,  h: 16 },
+  { x: 100, y: 36,  w: 25,  h: 70 },
+  { x: 100, y: 66,  w: 210, h: 40 },
+  { x: 60,  y: 196, w: 17,  h: 34 },
+  { x: 200, y: 155, w: 110, h: 75 },
 ];
 const SPEAK_STOOLS = [];
 for (const [cx, w] of [[132, 16], [183, 22], [234, 16], [285, 16]]) SPEAK_STOOLS.push({ x: cx - w / 2, y: 104, w, h: 16 });
@@ -108,8 +122,8 @@ const SPEAK_SOLIDS = [...SPEAK_WALLS, ...SPEAK_FURNITURE, ...SPEAK_STOOLS];
 const MUSIC = {
   startDelayMs: 3000,
   volume: 1,
-  fadeOutMs: 700,                                                                              
-  fadeInMs: 1500,                                                             
+  fadeOutMs: 700,
+  fadeInMs: 1500,
   tracks: [
     { src: "music_1.mp3", ms: (2 * 60 + 20) * 1000, title: "Looping The Rooms By Matt Dusk", extra: "" },
     { src: "music_2.mp3", ms: (3 * 60 + 40) * 1000, title: "Don't be rude! By Aleon, Tanger & EchoBlox",
@@ -117,16 +131,16 @@ const MUSIC = {
   ],
 };
 const musicAudio = MUSIC.tracks.map(t => {
-  try { const a = new Audio(t.src); a.preload = "auto"; a.volume = MUSIC.volume; return a; } catch (e) { return null; }
+  try { const a = new Audio(t.src); a.preload = "auto"; a.volume = MUSIC.volume * VOL.music; return a; } catch (e) { return null; }
 });
-const music = { t0: null, current: -1, timer: null, duck: 1 };                                                                                                     
+const music = { t0: null, current: -1, timer: null, duck: 1 };
 function updateMusicVolume(dt) {
   const target = peek.state === "none" ? 1 : 0;
   if (music.duck !== target) {
     const step = dt * 1000 / (target < music.duck ? MUSIC.fadeOutMs : MUSIC.fadeInMs);
     music.duck = target > music.duck ? Math.min(target, music.duck + step) : Math.max(target, music.duck - step);
   }
-  const v = MUSIC.volume * music.duck;
+  const v = MUSIC.volume * VOL.music * music.duck;
   for (const a of musicAudio) if (a && a.volume !== v) a.volume = v;
 }
 function musicIndexNow() {
@@ -144,28 +158,28 @@ function updateMusic() {
   if (old) { try { old.pause(); } catch (e) {} }
   music.current = i;
   const a = musicAudio[i];
-  if (a) { try { a.volume = MUSIC.volume * music.duck; a.currentTime = 0; const p = a.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
+  if (a) { try { a.volume = MUSIC.volume * VOL.music * music.duck; a.currentTime = 0; const p = a.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
 }
 function startMusic() {
   music.t0 = performance.now(); music.current = -1;
-  if (!music.timer) music.timer = setInterval(updateMusic, 200);                                                                                  
+  if (!music.timer) music.timer = setInterval(updateMusic, 200);
 }
 function bandLines() {
   const tr = MUSIC.tracks[Math.max(0, music.current)];
   return [ { say: "* It's a band. They are playing " + tr.title + ". You wonder who chose this music and why." + tr.extra, narr: true } ];
 }
 const SPEAK_NPCS = [
-  { id: "bartender",   x: 157, y: 104, range: 24, px: 163, top: 40  },                                                                     
+  { id: "bartender",   x: 157, y: 104, range: 24, px: 163, top: 40  },
   { id: "greenShirt",  x: 131, y: 93,  range: 30, px: 131, top: 75  },
   { id: "silhouette",  x: 183, y: 97,  range: 30, px: 183, top: 80  },
   { id: "greyHair",    x: 234, y: 95,  range: 30, px: 234, top: 76  },
   { id: "orangeShirt", x: 285, y: 92,  range: 30, px: 285, top: 74  },
-  { id: "poster1",     x: 52,  y: 53,  range: 13, px: 52,  top: 30  },                                         
-  { id: "poster2",     x: 68,  y: 53,  range: 13, px: 68,  top: 30  },                                             
+  { id: "poster1",     x: 52,  y: 53,  range: 13, px: 52,  top: 30  },
+  { id: "poster2",     x: 68,  y: 53,  range: 13, px: 68,  top: 30  },
   { id: "jukebox",     x: 88,  y: 64,  range: 20, px: 88,  top: 28  },
-  { id: "shelf",       x: 68,  y: 212, range: 28, px: 68,  top: 196, talk: () => startDialog(state.hasYellowCoat ? SPEAK_LINES.shelfEmpty : SPEAK_LINES.shelf) },                                                                                                  
-  { id: "doorWindow",  x: 30,  y: 54,  range: 13, px: 30,  top: 27, talk: () => startWindowScene() },                                             
-  { id: "band",        zone: { x: 182, y: 128, w: 128, h: 102 }, px: 260, top: 186, talk: () => startDialog(bandLines()) },                                                                                          
+  { id: "shelf",       x: 68,  y: 212, range: 28, px: 68,  top: 196, talk: () => startDialog(state.hasYellowCoat ? SPEAK_LINES.shelfEmpty : SPEAK_LINES.shelf) },
+  { id: "doorWindow",  x: 30,  y: 54,  range: 13, px: 30,  top: 27, talk: () => startWindowScene() },
+  { id: "band",        zone: { x: 182, y: 128, w: 128, h: 102 }, px: 260, top: 186, talk: () => startDialog(bandLines()) },
 ];
 const SPEAK_LINES = {
   bartender:   [ { say: "[bartender] placeholder" } ],
@@ -193,35 +207,35 @@ const SPEAK_LINES = {
 
 const TEAL_HOME = { x: 177, y: 92 };
 const teal = { x: TEAL_HOME.x, y: TEAL_HOME.y, talkRange: 48, line: "gime a pound a gabagool",
-               state: "idle" };                                          
-const TEAL_SPEED = 40;                             
-const TEAL_DELAY = 800;                                                                  
-const TEAL_EXIT_X = 36;                                                                                          
+               state: "idle" };
+const TEAL_SPEED = 40;
+const TEAL_DELAY = 800;
+const TEAL_EXIT_X = 36;
 
 const FRANK = {
-  x: 288, footY: 205,                                                                                     
-  talkRange: 34, triggerRange: 34,                                                                          
+  x: 288, footY: 205,
+  talkRange: 34, triggerRange: 34,
   spriteScale: 1,
 };
-FRANK.cy = FRANK.footY - 12;                                      
-FRANK.met = false;                                                          
-FRANK.following = false;                                                                             
-FRANK.trail = [];                                                                                                                 
+FRANK.cy = FRANK.footY - 12;
+FRANK.met = false;
+FRANK.following = false;
+FRANK.trail = [];
 FRANK.walking = false;
-const FRANK_SPEED = 95;                                 
-const FOLLOW_GAP = 20;                                                  
+const FRANK_SPEED = 95;
+const FOLLOW_GAP = 20;
 
 const JACE = {
-  x: 178, top: 38,                                                                                                     
-  clipY: 67,                                                                                                                                 
-  stopX: 100,                                                                      
-  speed: 30,                                            
-  state: "idle",                                                                           
-  frontRange: 60,                                                                          
+  x: 178, top: 38,
+  clipY: 67,
+  stopX: 100,
+  speed: 30,
+  state: "idle",
+  frontRange: 60,
 };
 const JACE_FRAMES = { front: { sx: 0, w: 22 }, stand: { sx: 25, w: 19 }, walk: { sx: 46, w: 23 }, h: 40 };
-const DOOR = { offset: 0, slide: 20, ms: 1000 };                                                    
-const CLICK_SRC = "button_click.mp3";                                                         
+const DOOR = { offset: 0, slide: 20, ms: 1000 };
+const CLICK_SRC = "button_click.mp3";
 const clickSound = (() => { try { const a = new Audio(CLICK_SRC); a.preload = "auto"; return a; } catch (e) { return null; } })();
 function playClick() {
   if (!clickSound) return;
@@ -233,7 +247,7 @@ const SAVE_KEY = "barGame.playerName";
 const NAME_MAX = 12;
 function loadName() { try { return localStorage.getItem(SAVE_KEY) || ""; } catch (e) { return ""; } }
 function saveName(n) { try { localStorage.setItem(SAVE_KEY, n); } catch (e) { console.warn("Could not save name", e); } }
-const state = { playerName: loadName(), joinedAPD: null, mission: null };                                                                                                 
+const state = { playerName: loadName(), joinedAPD: null, mission: null };
 
 const JOIN_SCRIPT = [
   { run: () => { state.joinedAPD = true; } },
@@ -258,8 +272,8 @@ const FRANK_INTRO = [
   { say: "Oh yeah {name}! I remember you… you did… something" },
   { say: "Hey, did you know this place is a restaurant and deli? Unfortunately we’ve had word this might be one of those speakeasies. Wait, do you know what those are?" },
   { choice: [
-      { label: "Yes", then: [ { say: "placeholder" } ] },                                 
-      { label: "No",  then: [] },                                             
+      { label: "Yes", then: [ { say: "placeholder" } ] },
+      { label: "No",  then: [] },
   ] },
   { say: "Alright, well as much as I like this place I have to do some undercover work to find if it is or not… You know, the Accident Police Department has been in need of some new blood recently. What do you say, wanna join the good guys?" },
   { choice: [
@@ -278,8 +292,8 @@ function frankRepeat() {
 }
 
 const BOOZE_CHOICE = { choice: [
-  { label: "Yes, buy beer", then: [ { say: "placeholder" } ] },                                                
-  { label: "No, explore (highly recommended)", then: [] },                                                                
+  { label: "Yes, buy beer", then: [ { say: "placeholder" } ] },
+  { label: "No, explore (highly recommended)", then: [] },
 ] };
 function frankBoozeAsk(first) {
   return [
@@ -298,8 +312,8 @@ const JACE_SCRIPT = [
 ];
 
 const TEXTBOX_SRC = "text_box.avif";
-const BOX = { x: 8, y: 178, w: 304, h: 54 };                                         
-const TEXT_SPEED = 30;                                                 
+const BOX = { x: 8, y: 178, w: 304, h: 54 };
+const TEXT_SPEED = 30;
 const LINES_PER_PAGE = 3;
 const FRANK_PORTRAIT_SRC = ["frank_normal.png", "frank_normal.avif"];
 const FRANK_PORTRAIT_SCALE = 2;
@@ -307,6 +321,19 @@ const JACE_SHEET_SRC = "jace.png";
 
 const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d");
+
+const VIEW_W = 320 * SCALE, VIEW_H = 240 * SCALE;
+const MAX_BACKING_W = 3200;
+let viewK = 1;
+function fitCanvas() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(320, Math.min(MAX_BACKING_W, Math.round(canvas.getBoundingClientRect().width * dpr)));
+  const h = Math.round(w * 3 / 4);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  viewK = w / VIEW_W;
+}
+addEventListener("resize", fitCanvas);
+fitCanvas();
 
 const missing = [];
 function load(candidates) {
@@ -331,20 +358,20 @@ const tealFrames = {
   b: load(["bar_J_3_b.png", "bar_j_3_b.png"]),
   c: load(["bar_J_3_c.png", "bar_j_3_c.png"]),
 };
-const TEAL_CROP = { x: 165, y: 70, w: 24, h: 44 };                                                                                     
+const TEAL_CROP = { x: 165, y: 70, w: 24, h: 44 };
 const ready = img => img.complete && img.naturalWidth > 0;
 
 const keys = {};
 let showHitboxes = false;
 
-const SPEAKER_NAMES = { frank: "Frank", jace: "Jace" };                                                         
-const SPEAK_NAMES = { bartender: "Lilly", greenShirt: "Gabriel", silhouette: "Mysterious Stranger", greyHair: "Tony", orangeShirt: "Adrian" };                                           
-const TEAL_NAME = "Customer";                               
+const SPEAKER_NAMES = { frank: "Frank", jace: "Jace" };
+const SPEAK_NAMES = { bartender: "Lilly", greenShirt: "Gabriel", silhouette: "Mysterious Stranger", greyHair: "Tony", orangeShirt: "Adrian" };
+const TEAL_NAME = "Customer";
 
 const dialog = {
-  open: false, mode: "text",                                              
+  open: false, mode: "text",
   queue: [], speaker: null, onEnd: null,
-  pages: [], page: 0, start: 0,                                                 
+  pages: [], page: 0, start: 0,
   choices: [], sel: 0,
   input: "",
 };
@@ -359,7 +386,7 @@ function wrap(text, maxWidth) {
   lines.push(line);
   return lines;
 }
-const PAD = 14;                                                        
+const PAD = 14;
 function splitSentences(text) {
   const out = []; let start = 0, inQuote = false;
   for (let i = 0; i < text.length; i++) {
@@ -369,7 +396,7 @@ function splitSentences(text) {
     else if (c === '"') inQuote = !inQuote;
     else if (c === "." && text[i - 1] !== "." && text[i + 1] !== ".") {
       let j = i + 1;
-      while (j < text.length && (text[j] === "”" || text[j] === '"')) { inQuote = false; j++; }                                                          
+      while (j < text.length && (text[j] === "”" || text[j] === '"')) { inQuote = false; j++; }
       if (!inQuote && (j >= text.length || text[j] === " ")) { out.push(text.slice(start, j).trim()); start = j; i = j - 1; }
     }
   }
@@ -413,7 +440,7 @@ function startDialog(script, speaker, onEnd, name) {
   dialog.queue = script.slice();
   dialog.speaker = speaker || null;
   dialog.baseSpeaker = dialog.speaker;
-  dialog.baseName = name || null;                                                
+  dialog.baseName = name || null;
   dialog.narr = false;
   dialog.onEnd = onEnd || null;
   dialog.pages = []; dialog.page = 0; dialog.mode = "text";
@@ -441,13 +468,13 @@ function nextNode() {
 }
 function confirmChoice() {
   const c = dialog.choices[dialog.sel];
-  dialog.queue.unshift(...c.then);                                                         
+  dialog.queue.unshift(...c.then);
   dialog.mode = "text";
   nextNode();
 }
 function confirmInput() {
   const name = dialog.input.trim();
-  if (!name) return;                                               
+  if (!name) return;
   state.playerName = name;
   saveName(name);
   dialog.mode = "text";
@@ -501,7 +528,7 @@ function enterSpeakeasy() {
     player.x = SPEAK_SPAWN.x; player.y = SPEAK_SPAWN.y;
     FRANK.following = false; FRANK.walking = false; FRANK.trail = [];
     FRANK.x = FRANK_DOOR.x; FRANK.footY = FRANK_DOOR.footY;
-    FRANK.askedBooze = false;                                                                  
+    FRANK.askedBooze = false;
   });
 }
 function overlaps(a, b) { return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y; }
@@ -512,15 +539,15 @@ function updatePeek() {
   if (peek.state === "none") return;
   const t = performance.now() - peek.t0;
   if (peek.state === "in") {
-    peek.eyes = Math.max(0, Math.min(1, (t - PEEK.inMs * 0.5) / (PEEK.inMs * 0.5)));                                                  
+    peek.eyes = Math.max(0, Math.min(1, (t - PEEK.inMs * 0.5) / (PEEK.inMs * 0.5)));
     if (t >= PEEK.inMs) {
       peek.state = "dialog"; peek.eyes = 1;
-      startDialog(SPEAK_LINES.doorWindow, null, () => {                                                                                                  
+      startDialog(SPEAK_LINES.doorWindow, null, () => {
         peek.state = "out"; peek.t0 = performance.now(); playLaugh();
       });
     }
   } else if (peek.state === "out") {
-    peek.eyes = Math.max(0, Math.min(1, 1 - (t - PEEK.laughMs) / PEEK.eyeFadeMs));                                      
+    peek.eyes = Math.max(0, Math.min(1, 1 - (t - PEEK.laughMs) / PEEK.eyeFadeMs));
     if (t >= PEEK.laughMs + PEEK.eyeFadeMs + PEEK.afterMs + PEEK.outMs) { peek.state = "none"; peek.eyes = 0; }
   }
 }
@@ -535,7 +562,7 @@ function camera() {
   const e = peekAmount();
   const wx = DOOR_WINDOW.x + DOOR_WINDOW.w / 2, wy = DOOR_WINDOW.y + DOOR_WINDOW.h / 2;
   return { z: 1 + (PEEK.zoom - 1) * e,
-           tx: e * (canvas.width / 2 - wx * SCALE * PEEK.zoom),
+           tx: e * (VIEW_W / 2 - wx * SCALE * PEEK.zoom),
            ty: e * (PEEK.anchorY - wy * SCALE * PEEK.zoom) };
 }
 
@@ -555,7 +582,7 @@ function speakTarget() {
 function talkTarget() {
   if (cutscene() || fade.active || peek.state !== "none") return null;
   if (scene === "speakeasy") {
-    if (distTo(FRANK.x, FRANK.cy) <= FRANK.talkRange)                               
+    if (distTo(FRANK.x, FRANK.cy) <= FRANK.talkRange)
       return { x: FRANK.x, top: frankTop(), talk: () => startDialog(frankBoozeAsk(false), "frank") };
     return speakTarget();
   }
@@ -570,17 +597,17 @@ function talkTarget() {
 function startTealLeaving() {
   if (teal.state !== "idle") return;
   teal.state = "waiting"; teal.t0 = performance.now();
-  TEAL_GUY_BODY.w = TEAL_GUY_BODY.h = 0;                                             
+  TEAL_GUY_BODY.w = TEAL_GUY_BODY.h = 0;
 }
 function updateTeal(dt) {
   if (teal.state === "waiting" && performance.now() - teal.t0 >= TEAL_DELAY) teal.state = "walking";
   if (teal.state !== "walking") return;
-  const tealTop = 74 + (teal.y - TEAL_HOME.y);                                                              
+  const tealTop = 74 + (teal.y - TEAL_HOME.y);
   if (dialog.open && tealTop >= BOX.y + 2) { teal.state = "gone"; return; }
   const step = TEAL_SPEED * dt;
-  if (teal.x > TEAL_EXIT_X) teal.x = Math.max(TEAL_EXIT_X, teal.x - step);                                 
+  if (teal.x > TEAL_EXIT_X) teal.x = Math.max(TEAL_EXIT_X, teal.x - step);
   else {
-    teal.y += step;                                                                                
+    teal.y += step;
     if (teal.y - 20 > 240) teal.state = "gone";
   }
 }
@@ -607,7 +634,7 @@ function updateJace(dt) {
     if (JACE.x <= JACE.stopX) { JACE.state = "button"; JACE.t0 = now; JACE.clicked = false; }
   } else if (JACE.state === "button") {
     if (!JACE.clicked && now - JACE.t0 >= 500) { JACE.clicked = true; JACE.tClick = now; playClick(); }
-    if (JACE.clicked && now - JACE.tClick >= 250) { JACE.state = "opening"; DOOR.t0 = now; }                                             
+    if (JACE.clicked && now - JACE.tClick >= 250) { JACE.state = "opening"; DOOR.t0 = now; }
   } else if (JACE.state === "opening") {
     const t = Math.min(1, (now - DOOR.t0) / DOOR.ms);
     DOOR.offset = -DOOR.slide * t;
@@ -620,13 +647,13 @@ function interact() {
   if (!dialog.open) { const t = talkTarget(); if (t) t.talk(); return; }
   if (dialog.mode === "choice") return confirmChoice();
   if (dialog.mode !== "text") return;
-  if (shownChars() < pageTotal()) { dialog.start = -1e9; return; }                        
-  if (!atLastPage()) { dialog.page++; dialog.start = performance.now(); }               
+  if (shownChars() < pageTotal()) { dialog.start = -1e9; return; }
+  if (!atLastPage()) { dialog.page++; dialog.start = performance.now(); }
   else nextNode();
 }
 
 function handleInputKey(e) {
-  if (performance.now() - dialog.inputOpened < 300) { e.preventDefault(); return; }                                             
+  if (performance.now() - dialog.inputOpened < 300) { e.preventDefault(); return; }
   if (e.key === "Enter") { if (!e.repeat) confirmInput(); }
   else if (e.key === "Backspace") dialog.input = dialog.input.slice(0, -1);
   else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey &&
@@ -635,6 +662,8 @@ function handleInputKey(e) {
 }
 
 addEventListener("keydown", e => {
+  if (phase === "menu") { menuKey(e); return; }
+
   if (dialog.open && dialog.mode === "input") { handleInputKey(e); return; }
 
   const k = e.key.toLowerCase();
@@ -659,20 +688,151 @@ addEventListener("keydown", e => {
 addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
 addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
 
+const GAME_TITLE = "Oliva's Bar Busters";
+const MENU_ITEMS = ["Play", "Options", "Controls"];
+const MENU_BTN = { w: 96, h: 22, gap: 8, y: 118 };
+const MENU_BACK = { x: 112, y: 196, w: 96, h: 22 };
+const CONTROLS = [
+  ["WASD / Arrows", "Move"],
+  ["E / Space / Enter", "Talk / confirm"],
+  ["H", "Show hitboxes"],
+];
+const OPTIONS = [{ key: "music", label: "Music" }, { key: "sfx", label: "Effects" }];
+const OPT_PANEL = { x: 40, y: 76, w: 240, h: 104 };
+const OPT_SLIDER = { x: 106, w: 120 };
+const optRowY = i => OPT_PANEL.y + 30 + i * 40;
+const menu = { screen: "main", sel: 0, optSel: 0, drag: null, suppressClick: false };
+let phase = "menu";
+
+function menuButtonRect(i) {
+  return { x: 160 - MENU_BTN.w / 2, y: MENU_BTN.y + i * (MENU_BTN.h + MENU_BTN.gap), w: MENU_BTN.w, h: MENU_BTN.h };
+}
+function menuRects() {
+  return menu.screen === "main" ? MENU_ITEMS.map((_, i) => menuButtonRect(i)) : [MENU_BACK];
+}
+function menuActivate() {
+  if (fade.active) return;
+  if (menu.screen === "controls") { menu.screen = "main"; return; }
+  if (menu.screen === "options") { if (menu.optSel === OPTIONS.length) leaveOptions(); return; }
+  if (menu.sel === 0) changeScene(() => { phase = "game"; canvas.style.cursor = "default"; });
+  else if (menu.sel === 1) { menu.screen = "options"; menu.optSel = 0; }
+  else menu.screen = "controls";
+}
+function leaveOptions() { saveVolume(); menu.drag = null; menu.screen = "main"; }
+function setVolume(key, v) { VOL[key] = Math.round(Math.min(1, Math.max(0, v)) * 100) / 100; applyVolumes(); }
+function optionsKey(e, k) {
+  const n = OPTIONS.length + 1;
+  const dir = (k === "arrowleft" || k === "a") ? -1 : (k === "arrowright" || k === "d") ? 1 : 0;
+  if (dir) {
+    if (menu.optSel < OPTIONS.length) {
+      const key = OPTIONS[menu.optSel].key;
+      setVolume(key, Math.round(VOL[key] * 20 + dir) / 20);
+      saveVolume();
+      if (key === "sfx" && !e.repeat) playClick();
+    }
+  }
+  else if (e.repeat) return;
+  else if (k === "arrowup" || k === "w") menu.optSel = (menu.optSel + n - 1) % n;
+  else if (k === "arrowdown" || k === "s") menu.optSel = (menu.optSel + 1) % n;
+  else if (k === "escape" || k === "backspace") leaveOptions();
+  else if (k === "e" || k === " " || k === "enter") { if (menu.optSel === OPTIONS.length) leaveOptions(); }
+}
+function menuKey(e) {
+  const k = e.key.toLowerCase();
+  if (k.startsWith("arrow") || k === " ") e.preventDefault();
+  if (fade.active) return;
+  if (menu.screen === "options") { optionsKey(e, k); return; }
+  if (e.repeat) return;
+  if (menu.screen === "controls") {
+    if (["e", " ", "enter", "escape", "backspace"].includes(k)) menu.screen = "main";
+    return;
+  }
+  const n = MENU_ITEMS.length;
+  if (k === "arrowup" || k === "w") menu.sel = (menu.sel + n - 1) % n;
+  else if (k === "arrowdown" || k === "s") menu.sel = (menu.sel + 1) % n;
+  else if (k === "e" || k === " " || k === "enter") menuActivate();
+}
+function menuPos(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / r.width * 320, y: (e.clientY - r.top) / r.height * 240 };
+}
+function menuHit(e) {
+  const { x, y } = menuPos(e);
+  return menuRects().findIndex(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
+}
+function optionsHit(x, y) {
+  const b = MENU_BACK;
+  if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return { kind: "back" };
+  for (let i = 0; i < OPTIONS.length; i++) {
+    if (x >= OPT_SLIDER.x - 6 && x <= OPT_SLIDER.x + OPT_SLIDER.w + 6 && Math.abs(y - optRowY(i)) <= 9) return { kind: "slider", i };
+  }
+  return null;
+}
+function sliderValueAt(clientX) {
+  const r = canvas.getBoundingClientRect();
+  const x = (clientX - r.left) / r.width * 320;
+  return Math.min(1, Math.max(0, (x - OPT_SLIDER.x) / OPT_SLIDER.w));
+}
+canvas.addEventListener("pointerdown", e => {
+  if (phase !== "menu" || menu.screen !== "options" || fade.active) return;
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  const p = menuPos(e), h = optionsHit(p.x, p.y);
+  if (!h || h.kind !== "slider") return;
+  menu.optSel = h.i; menu.drag = h.i;
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+  setVolume(OPTIONS[h.i].key, sliderValueAt(e.clientX));
+});
+addEventListener("pointermove", e => {
+  if (menu.drag === null) return;
+  setVolume(OPTIONS[menu.drag].key, sliderValueAt(e.clientX));
+});
+function endDrag() {
+  if (menu.drag === null) return;
+  const i = menu.drag; menu.drag = null;
+  menu.suppressClick = true; setTimeout(() => { menu.suppressClick = false; }, 50);
+  saveVolume();
+  if (OPTIONS[i].key === "sfx") playClick();
+}
+addEventListener("pointerup", endDrag);
+addEventListener("pointercancel", endDrag);
+addEventListener("blur", endDrag);
+canvas.addEventListener("mousemove", e => {
+  if (phase !== "menu") return;
+  if (menu.screen === "options") {
+    if (menu.drag !== null) return;
+    const p = menuPos(e), h = optionsHit(p.x, p.y);
+    if (h) menu.optSel = h.kind === "back" ? OPTIONS.length : h.i;
+    canvas.style.cursor = h ? "pointer" : "default";
+    return;
+  }
+  const i = menuHit(e);
+  if (i >= 0 && menu.screen === "main") menu.sel = i;
+  canvas.style.cursor = i >= 0 ? "pointer" : "default";
+});
+canvas.addEventListener("click", e => {
+  if (phase !== "menu" || fade.active || menu.suppressClick) return;
+  const i = menuHit(e);
+  if (i < 0) return;
+  if (menu.screen === "main") menu.sel = i;
+  else if (menu.screen === "options") menu.optSel = OPTIONS.length;
+  menuActivate();
+});
+
 function currentSolids() { return scene === "speakeasy" ? SPEAK_SOLIDS : SOLIDS; }
 function hits(r) {
   return currentSolids().some(s => r.x < s.x + s.w && r.x + r.w > s.x && r.y < s.y + s.h && r.y + r.h > s.y);
 }
 
 function update(dt) {
-  updateTeal(dt);                                             
+  if (phase === "menu") { updateFade(); return; }
+  updateTeal(dt);
   updateFrank(dt);
   updateJace(dt);
   tickDialog();
   updateFade();
   updatePeek();
   updateMusicVolume(dt);
-  if (dialog.open || cutscene() || fade.active || peek.state !== "none") return;                                                                        
+  if (dialog.open || cutscene() || fade.active || peek.state !== "none") return;
 
   if (scene === "speakeasy" && FRANK.askedBooze === false) { FRANK.askedBooze = true; startDialog(frankBoozeAsk(true), "frank"); return; }
 
@@ -700,21 +860,23 @@ function update(dt) {
 }
 
 function drawTextBox(b) {
-  const XS = [0, 6, 23, 30, 47, 53];                         
-  const YS = [0, 6, 19, 25];                              
+  const XS = [0, 6, 23, 30, 47, 53];
+  const YS = [0, 6, 19, 25];
   const fixedW = (XS[1] - XS[0]) + (XS[3] - XS[2]) + (XS[5] - XS[4]);
   const stretchW = (b.w - fixedW) / 2;
   const fixedH = (YS[1] - YS[0]) + (YS[3] - YS[2]);
   const midH = b.h - fixedH;
   const dw = [6, stretchW, 7, stretchW, 6];
   const dh = [6, midH, 6];
+  const snap = v => Math.round(v * SCALE * viewK) / viewK;
   let dy = b.y;
   for (let r = 0; r < 3; r++) {
     let dx = b.x;
     for (let c = 0; c < 5; c++) {
+      const x0 = snap(dx), x1 = snap(dx + dw[c]), y0 = snap(dy), y1 = snap(dy + dh[r]);
       ctx.drawImage(boxImg,
         XS[c], YS[r], XS[c + 1] - XS[c], YS[r + 1] - YS[r],
-        Math.round(dx * SCALE), Math.round(dy * SCALE), Math.round(dw[c] * SCALE), Math.round(dh[r] * SCALE));
+        x0, y0, x1 - x0, y1 - y0);
       dx += dw[c];
     }
     dy += dh[r];
@@ -725,17 +887,17 @@ function drawTeal(layer) {
   const { a, b, c } = tealFrames;
   if (teal.state === "idle") { ctx.drawImage(layer, 0, 0); return; }
   const ox = Math.round(teal.x - TEAL_HOME.x), oy = Math.round(teal.y - TEAL_HOME.y);
-  if (!(ready(a) && ready(b) && ready(c))) {                                                                              
+  if (!(ready(a) && ready(b) && ready(c))) {
     if (teal.state !== "gone") ctx.drawImage(layer, ox, oy);
     return;
   }
-  ctx.drawImage(layer, 190, 98, 30, 16, 190, 98, 30, 16);                                                                 
+  ctx.drawImage(layer, 190, 98, 30, 16, 190, 98, 30, 16);
   if (teal.state === "gone") return;
   let frame = c, bob = 0;
   const t = performance.now();
   if (teal.state === "walking") {
-    if (teal.x > TEAL_EXIT_X) { frame = a; bob = Math.floor(t / 180) % 2 ? -1 : 0; }                                  
-    else frame = Math.floor(t / 220) % 2 ? b : c;                                                                   
+    if (teal.x > TEAL_EXIT_X) { frame = a; bob = Math.floor(t / 180) % 2 ? -1 : 0; }
+    else frame = Math.floor(t / 220) % 2 ? b : c;
   }
   const T = TEAL_CROP;
   ctx.drawImage(frame, T.x, T.y, T.w, T.h, T.x + ox, T.y + oy + bob, T.w, T.h);
@@ -746,21 +908,21 @@ function drawSpeakeasy() {
   if (SPEAK_DOOR_GAP) { ctx.fillStyle = SPEAK_DOOR_GAP.color; ctx.fillRect(SPEAK_DOOR_GAP.x, SPEAK_DOOR_GAP.y, SPEAK_DOOR_GAP.w, SPEAK_DOOR_GAP.h); }
   const [a, b] = bandFrames;
   let f = Math.floor(performance.now() / BAND_MS) % 2 ? b : a;
-  if (!ready(f)) f = ready(a) ? a : b;                                                      
+  if (!ready(f)) f = ready(a) ? a : b;
   if (ready(f)) ctx.drawImage(f, 0, 0);
   drawWindowEyes();
 }
 
 function drawWindowEyes() {
   if (peek.eyes <= 0) return;
-  const a = peek.eyes * (0.9 + 0.1 * Math.sin(performance.now() / 110));                   
+  const a = peek.eyes * (0.9 + 0.1 * Math.sin(performance.now() / 110));
   ctx.save();
   ctx.beginPath(); ctx.rect(DOOR_WINDOW.x, DOOR_WINDOW.y, DOOR_WINDOW.w, DOOR_WINDOW.h); ctx.clip();
   ctx.fillStyle = "#fff";
-  ctx.globalAlpha = a * 0.22;                                                
+  ctx.globalAlpha = a * 0.22;
   for (const x of WINDOW_EYES.xs) ctx.fillRect(x - 1, WINDOW_EYES.y - 1, WINDOW_EYES.w + 2, WINDOW_EYES.h + 2);
   ctx.globalAlpha = a;
-  ctx.shadowColor = "rgba(255,255,255,0.95)"; ctx.shadowBlur = 2.5 * SCALE * camera().z;               
+  ctx.shadowColor = "rgba(255,255,255,0.95)"; ctx.shadowBlur = 2.5 * SCALE * viewK * camera().z;
   for (const x of WINDOW_EYES.xs) ctx.fillRect(x, WINDOW_EYES.y, WINDOW_EYES.w, WINDOW_EYES.h);
   ctx.restore();
 }
@@ -784,9 +946,95 @@ function drawJace() {
   const f = turned ? JACE_FRAMES.front
           : (Math.floor(performance.now() / 200) % 2 ? JACE_FRAMES.walk : JACE_FRAMES.stand);
   ctx.save();
-  ctx.beginPath(); ctx.rect(0, 0, 320, JACE.clipY); ctx.clip();                                   
+  ctx.beginPath(); ctx.rect(0, 0, 320, JACE.clipY); ctx.clip();
   ctx.drawImage(jaceImg, f.sx, 0, f.w, JACE_FRAMES.h, Math.round(JACE.x - f.w / 2), JACE.top, f.w, JACE_FRAMES.h);
   ctx.restore();
+}
+
+function drawMissing() {
+  if (!missing.length) return;
+  ctx.fillStyle = "#f55"; ctx.font = "16px monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top";
+  ctx.fillText("Missing image(s): " + missing.join(", ") + " - put them next to index.html", 12, 12);
+}
+function drawFade() {
+  if (!fade.active) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "rgba(0,0,0," + fadeAlpha().toFixed(3) + ")";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+function drawPanel(r) {
+  if (ready(boxImg)) { drawTextBox(r); return; }
+  ctx.fillStyle = "#14142a"; ctx.fillRect(r.x * SCALE, r.y * SCALE, r.w * SCALE, r.h * SCALE);
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.strokeRect(r.x * SCALE, r.y * SCALE, r.w * SCALE, r.h * SCALE);
+}
+function drawMenuButton(r, label, selected) {
+  drawPanel(r);
+  const cy = (r.y + r.h / 2) * SCALE + 1;
+  ctx.font = "bold 24px monospace"; ctx.textBaseline = "middle";
+  ctx.fillStyle = selected ? "#f5d77a" : "#fff";
+  ctx.textAlign = "center";
+  ctx.fillText(label, (r.x + r.w / 2) * SCALE, cy);
+  if (selected) { ctx.textAlign = "left"; ctx.fillText("▶", (r.x + 7) * SCALE, cy); }
+}
+function drawControls() {
+  const panel = { x: 40, y: 76, w: 240, h: 104 };
+  drawPanel(panel);
+  ctx.font = "bold 24px monospace"; ctx.textBaseline = "middle"; ctx.textAlign = "left";
+  CONTROLS.forEach(([keyLabel, action], i) => {
+    const cy = (panel.y + 26 + i * 26) * SCALE;
+    ctx.fillStyle = "#f5d77a"; ctx.fillText(keyLabel, (panel.x + 14) * SCALE, cy);
+    ctx.fillStyle = "#fff"; ctx.fillText(action, (panel.x + 126) * SCALE, cy);
+  });
+  drawMenuButton(MENU_BACK, "Back", true);
+}
+function drawOptions() {
+  drawPanel(OPT_PANEL);
+  ctx.font = "bold 24px monospace"; ctx.textBaseline = "middle";
+  OPTIONS.forEach((o, i) => {
+    const cy = optRowY(i) * SCALE, sel = menu.optSel === i, v = VOL[o.key];
+    ctx.fillStyle = sel ? "#f5d77a" : "#fff";
+    ctx.textAlign = "left";
+    if (sel) ctx.fillText("▶", (OPT_PANEL.x + 6) * SCALE, cy + 1);
+    ctx.fillText(o.label, (OPT_PANEL.x + 18) * SCALE, cy + 1);
+    ctx.textAlign = "right";
+    ctx.fillText(Math.round(v * 100) + "%", (OPT_PANEL.x + OPT_PANEL.w - 8) * SCALE, cy + 1);
+
+    const tx = OPT_SLIDER.x * SCALE, tw = OPT_SLIDER.w * SCALE, th = 6 * SCALE, ty = Math.round(cy - th / 2);
+    ctx.fillStyle = "#000"; ctx.fillRect(tx, ty, tw, th);
+    ctx.fillStyle = sel ? "#f5d77a" : "#c9b36a"; ctx.fillRect(tx, ty, Math.round(tw * v), th);
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.strokeRect(tx, ty, tw, th);
+    const kw = 4 * SCALE, kh = 12 * SCALE, kx = Math.round(tx + tw * v - kw / 2), ky = Math.round(cy - kh / 2);
+    ctx.fillStyle = "#fff"; ctx.fillRect(kx, ky, kw, kh);
+    ctx.strokeStyle = "#000"; ctx.lineWidth = 2; ctx.strokeRect(kx, ky, kw, kh);
+  });
+  drawMenuButton(MENU_BACK, "Back", menu.optSel === OPTIONS.length);
+}
+function drawMenu() {
+  const k = viewK;
+  ctx.setTransform(k * SCALE, 0, 0, k * SCALE, 0, 0);
+  for (const img of images) if (ready(img)) ctx.drawImage(img, 0, 0);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "rgba(0,0,0,0.72)";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+
+  const onMain = menu.screen === "main";
+  const title = onMain ? GAME_TITLE.toUpperCase() : menu.screen === "options" ? "OPTIONS" : "CONTROLS";
+  const titleY = (onMain ? 62 : 40) * SCALE + Math.sin(performance.now() / 700) * 4;
+  ctx.font = "bold 80px monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillStyle = "#000"; ctx.fillText(title, VIEW_W / 2 + 5, titleY + 5);
+  ctx.fillStyle = "#f5d77a"; ctx.fillText(title, VIEW_W / 2, titleY);
+
+  if (onMain) MENU_ITEMS.forEach((label, i) => drawMenuButton(menuButtonRect(i), label, i === menu.sel));
+  else if (menu.screen === "options") drawOptions();
+  else drawControls();
+
+  ctx.font = "bold 18px monospace"; ctx.fillStyle = "#aaa"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const hint = onMain ? "W / S or Up / Down to choose    E, Space or Enter to confirm"
+    : menu.screen === "options" ? "W / S to choose    A / D or Left / Right to adjust    Esc to go back"
+    : "E, Space, Enter or Esc to go back";
+  ctx.fillText(hint, VIEW_W / 2, VIEW_H - 24);
 }
 
 function draw() {
@@ -795,17 +1043,19 @@ function draw() {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingEnabled = false;
 
+  if (phase === "menu") { drawMenu(); drawMissing(); drawFade(); return; }
+
   const cam = camera();
-  ctx.setTransform(SCALE * cam.z, 0, 0, SCALE * cam.z, cam.tx, cam.ty);
+  ctx.setTransform(viewK * SCALE * cam.z, 0, 0, viewK * SCALE * cam.z, viewK * cam.tx, viewK * cam.ty);
   if (scene === "speakeasy") drawSpeakeasy();
   else images.forEach((img, i) => {
     if (!ready(img)) return;
     if (i === TEAL_LAYER) {
       drawTeal(img);
     } else if (i === DOOR_LAYER) {
-      ctx.drawImage(img, Math.round(DOOR.offset), 0);                                                                          
+      ctx.drawImage(img, Math.round(DOOR.offset), 0);
     } else if (i === JACE_LAYER && JACE.state !== "idle" && JACE.state !== "talking") {
-      drawJace();                                                                                                                             
+      drawJace();
     } else ctx.drawImage(img, 0, 0);
   });
 
@@ -829,16 +1079,13 @@ function draw() {
       if (teal.state === "idle") { ctx.beginPath(); ctx.arc(teal.x, teal.y, teal.talkRange, 0, Math.PI * 2); ctx.stroke(); }
       ctx.strokeStyle = "rgba(255,200,0,0.8)";
       ctx.beginPath(); ctx.arc(FRANK.x, FRANK.cy, FRANK.talkRange, 0, Math.PI * 2); ctx.stroke();
-      if (state.mission === "open") { ctx.fillStyle = "rgba(255,0,200,0.45)"; ctx.fillRect(DOOR_EXIT.x, DOOR_EXIT.y, DOOR_EXIT.w, DOOR_EXIT.h); }                                    
+      if (state.mission === "open") { ctx.fillStyle = "rgba(255,0,200,0.45)"; ctx.fillRect(DOOR_EXIT.x, DOOR_EXIT.y, DOOR_EXIT.w, DOOR_EXIT.h); }
     }
   }
 
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.setTransform(viewK, 0, 0, viewK, 0, 0);
 
-  if (missing.length) {
-    ctx.fillStyle = "#f55"; ctx.font = "16px monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top";
-    ctx.fillText("Missing image(s): " + missing.join(", ") + " - put them next to index.html", 12, 12);
-  }
+  drawMissing();
 
   if (!dialog.open) {
     const t = talkTarget();
@@ -853,10 +1100,7 @@ function draw() {
 
   if (dialog.open && ready(boxImg)) drawDialog();
 
-  if (fade.active) {
-    ctx.fillStyle = "rgba(0,0,0," + fadeAlpha().toFixed(3) + ")";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-  }
+  drawFade();
 }
 
 function drawDialog() {
@@ -884,7 +1128,7 @@ function drawDialog() {
   const tx = (BOX.x + PAD) * SCALE, ty = (BOX.y + 12) * SCALE;
   ctx.font = "bold 24px monospace";
   ctx.textAlign = "left"; ctx.textBaseline = "top";
-  ctx.fillStyle = dialog.narr ? "#f5d77a" : "#fff";                                                         
+  ctx.fillStyle = dialog.narr ? "#f5d77a" : "#fff";
   const lines = dialog.pages[dialog.page] || [];
   let left = shownChars();
   lines.forEach((ln, i) => {
@@ -927,6 +1171,7 @@ function drawDialog() {
   }
 }
 
+applyVolumes();
 let last = performance.now();
 function loop(now) {
   const t = performance.now();
