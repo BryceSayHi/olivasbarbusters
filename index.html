@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Oliva's Bar Busters</title>
+<title>Frank's Bar Busters</title>
 <style>
   html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; display: flex; align-items: center; justify-content: center; }
   canvas { width: min(100vw, calc(100vh * 4 / 3)); width: min(100vw, calc(100dvh * 4 / 3)); aspect-ratio: 4 / 3; background: #000; touch-action: none; }
@@ -25,6 +25,7 @@ const VOL = (() => {
 function saveVolume() { try { localStorage.setItem(VOL_KEY, JSON.stringify(VOL)); } catch (e) { console.warn("Could not save volume", e); } }
 function applyVolumes() {
   if (laughSound) laughSound.volume = VOL.sfx;
+  if (nightLaugh) nightLaugh.volume = VOL.sfx;
   if (clickSound) clickSound.volume = VOL.sfx;
   for (const a of musicAudio) if (a) a.volume = MUSIC.volume * VOL.music * music.duck;
 }
@@ -169,7 +170,8 @@ function bandLines() {
   return [ { say: "* It's a band. They are playing " + tr.title + ". You wonder who chose this music and why." + tr.extra, narr: true } ];
 }
 const SPEAK_NPCS = [
-  { id: "bartender",   x: 157, y: 104, range: 24, px: 163, top: 40  },
+  { id: "bartender",   x: 157, y: 104, range: 24, px: 163, top: 40,
+    talk: () => state.ordered ? startDialog(SPEAK_LINES.bartenderDone) : startDialog(SPEAK_LINES.bartender, null, null, "Lilly") },
   { id: "greenShirt",  x: 131, y: 93,  range: 30, px: 131, top: 75  },
   { id: "silhouette",  x: 183, y: 97,  range: 30, px: 183, top: 80  },
   { id: "greyHair",    x: 234, y: 95,  range: 30, px: 234, top: 76  },
@@ -182,7 +184,8 @@ const SPEAK_NPCS = [
   { id: "band",        zone: { x: 182, y: 128, w: 128, h: 102 }, px: 260, top: 186, talk: () => startDialog(bandLines()) },
 ];
 const SPEAK_LINES = {
-  bartender:   [ { say: "[bartender] placeholder" } ],
+  bartender:   [ { say: "Welcome to L&J’s Bar, what can I get for you today?" } ],
+  bartenderDone: [ { say: "* Lilly is busy behind the counter.", narr: true } ],
   greenShirt:  [ { say: "What a lovely place, it's so atmospheric." },
                  { say: "These drinks are great and the food is even better!" },
                  { say: "I can't believe they still have the 6 dollar shrimp special!" } ],
@@ -241,7 +244,7 @@ function playClick() {
   if (!clickSound) return;
   try { clickSound.currentTime = 0; const p = clickSound.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
 }
-const cutscene = () => ["walking", "button", "opening"].includes(JACE.state);
+const cutscene = () => ["walking", "button", "opening"].includes(JACE.state) || walking();
 
 const SAVE_KEY = "barGame.playerName";
 const NAME_MAX = 12;
@@ -252,7 +255,7 @@ const state = { playerName: loadName(), joinedAPD: null, mission: null };
 const JOIN_SCRIPT = [
   { run: () => { state.joinedAPD = true; } },
   { say: "Oh nice! ive gotta wire you up real quick, we are going to do an undercover investigation" },
-  { say: "* Oliva puts a wire on you.", narr: true },
+  { say: "* Frank puts a wire on you.", narr: true },
   { say: "Allright, we are gonna go up to jace, and say the codeword “the floors are wet” they should let us into the bar, we will buy some booze and leave, we just need to confirm the rumors then we can come back with a raid team, you ready" },
   { choice: [
       { label: "Yes", then: [ { say: "good, let's get going!" } ] },
@@ -292,7 +295,7 @@ function frankRepeat() {
 }
 
 const BOOZE_CHOICE = { choice: [
-  { label: "Yes, buy beer", then: [ { say: "placeholder" } ] },
+  { label: "Yes, buy beer", then: [ { say: "Alright, let's go!" }, { run: () => startOrder() } ] },
   { label: "No, explore (highly recommended)", then: [] },
 ] };
 function frankBoozeAsk(first) {
@@ -310,6 +313,264 @@ const JACE_SCRIPT = [
   { say: "i see, come with me", who: "jace" },
   { run: () => { JACE.state = "walking"; } },
 ];
+
+// ---- ordering from Lilly, Frank's table, the night visit ----
+const BEER_SRC = "beer.png";
+const BEER_POS = { x: 161, y: 76 };               // on the counter, between Lilly and you
+const SPEAK_EXIT = { x: 21, y: 156, w: 19, h: 4 }; // bottom-left doorway, back outside
+const ORDER_PLAYER = { x: 165, y: 118 };           // feet positions at the counter
+const ORDER_FRANK = { x: 149, y: 118 };
+const AISLE_Y = 135;                               // clear walking lane under the stools
+const TABLE_FRANK = { x: 135, footY: 146 };
+const STREET_SPAWN = { x: 24, y: 50 };
+
+// Scripted walking. Each move is { who: "player" | "frank", speed, path: [{x, y} of the feet] }
+const act = { moves: [], then: null };
+const walking = () => act.moves.length > 0 || act.then !== null;
+function walkActors(moves, then) { act.moves = moves; act.then = then; }
+function updateAct(dt) {
+  if (!walking()) return;
+  for (const m of act.moves) {
+    const isFrank = m.who === "frank";
+    let fx = isFrank ? FRANK.x : player.x + player.w / 2;
+    let fy = isFrank ? FRANK.footY : player.y + player.h;
+    let step = m.speed * dt;
+    while (m.path.length && step > 0) {
+      const t = m.path[0], d = Math.hypot(t.x - fx, t.y - fy);
+      if (d <= step) { fx = t.x; fy = t.y; step -= d; m.path.shift(); }
+      else { fx += (t.x - fx) / d * step; fy += (t.y - fy) / d * step; step = 0; }
+    }
+    if (isFrank) { FRANK.x = fx; FRANK.footY = fy; FRANK.cy = fy - 12; FRANK.walking = m.path.length > 0; }
+    else { player.x = fx - player.w / 2; player.y = fy - player.h; }
+  }
+  act.moves = act.moves.filter(m => m.path.length);
+  if (!act.moves.length) { const cb = act.then; act.then = null; if (cb) cb(); }
+}
+
+function startOrder() {
+  const px = player.x + player.w / 2;
+  walkActors([
+    { who: "player", speed: 75, path: [{ x: px, y: AISLE_Y }, { x: ORDER_PLAYER.x, y: AISLE_Y }, { ...ORDER_PLAYER }] },
+    { who: "frank",  speed: 85, path: [{ x: FRANK.x, y: AISLE_Y }, { x: ORDER_FRANK.x, y: AISLE_Y }, { ...ORDER_FRANK }] },
+  ], () => startDialog(ORDER_SCRIPT, null, frankBolts, "Lilly"));
+}
+const ORDER_SCRIPT = [
+  { say: "Welcome to L&J’s Bar, what can I get for you today?" },
+  { say: "One acholhols please.", who: "frank" },
+  { say: "... okay" },
+  { run: () => { state.beerOnCounter = true; playClick(); } },
+  { say: "Why thank you, kind bar person.", who: "frank" },
+];
+function frankBolts() {
+  walkActors([
+    { who: "frank", speed: 170, path: [{ x: ORDER_FRANK.x, y: AISLE_Y }, { x: FRANK_DOOR.x, y: AISLE_Y }, { x: FRANK_DOOR.x, y: FRANK_DOOR.footY }] },
+  ], () => {
+    FRANK.gone = true;
+    startDialog(AFTER_FRANK_SCRIPT, null, () => { state.ordered = true; }, "Lilly");
+  });
+}
+const TAKE_BEER = [
+  { say: "* Take the beer?", narr: true },
+  { choice: [
+      { label: "Yes", then: [
+          { run: () => { state.hasBeer = true; state.beerOnCounter = false; } },
+          { say: "* You pull a crumpled $5 bill from your pocket and put it on the counter. Lilly thanks you as you grab the beer.", narr: true },
+          { say: "* (Beer damages you 10 HP in battle.)", narr: true },
+      ] },
+      { label: "No", then: [
+          { say: "* You pull a crumpled $5 bill from your pocket and put it on the counter, as you say no thanks. Lilly thanks you.", narr: true },
+      ] },
+  ] },
+  { say: "* Frank is long gone. Head back out the door when you're ready.", narr: true },
+];
+const AFTER_FRANK_SCRIPT = [
+  { say: "... what? Is your friend doin’ alright?" },
+  { choice: [
+      { label: "Yes", then: [ { say: "Then what was that?? Whatever, are you gonna take this? Do you plan on paying?" } ] },
+      { label: "No",  then: [ { say: "Seemed like it, whatever. You gonna take this?" } ] },
+  ] },
+  ...TAKE_BEER,
+];
+
+function stopMusic() {
+  clearInterval(music.timer); music.timer = null; music.t0 = null; music.current = -1;
+  for (const a of musicAudio) if (a) { try { a.pause(); } catch (e) {} }
+}
+function leaveSpeakeasy() {
+  changeScene(() => {
+    scene = "bar";
+    state.mission = "table";
+    stopMusic();
+    player.x = STREET_SPAWN.x; player.y = STREET_SPAWN.y;
+    FRANK.gone = false; FRANK.walking = false; FRANK.following = false;
+    FRANK.x = TABLE_FRANK.x; FRANK.footY = TABLE_FRANK.footY; FRANK.cy = FRANK.footY - 12;
+    JACE.state = "idle"; JACE.x = 178; DOOR.offset = 0;
+    if (teal.state !== "idle") teal.state = "gone";
+  });
+}
+
+const FRANK_TABLE_SCRIPT = [
+  { say: "Boy, that was stressful huh? Hey, tell ya what, I'll meet you here tomorrow at 2:26:34 and you can help me with the raid! I'll see you then." },
+];
+function startFrankTable() { startDialog(FRANK_TABLE_SCRIPT, "frank", goToBedroom); }
+
+// The visitor: "none" (dark) -> "approach" -> "face" -> "laugh" -> "none"
+const creature = { state: "none", t0: 0 };
+const setCreature = s => { creature.state = s; creature.t0 = performance.now(); };
+const APPROACH_MS = 2500, LAUGH_MS = 4000, SILENCE_MS = 1500;
+const voice = text => ({ say: text, name: "???" });
+const NIGHT_SCRIPT = [
+  { say: "* You wake up in a cold sweat. It is late. There is not an ounce of light in your room, but you know something is there…", narr: true },
+  voice("You know I'm here, don't you? I've been watching you… you know what you must do tomorrow, right? Everyone there is guilty of something. You are to decide the ultimate outcome. The world is your canvas…. So pick up your brush…"),
+  { run: () => setCreature("approach") },
+  { say: "* It comes close to you, and now you can see it.", narr: true },
+  { run: () => setCreature("face") },
+  // red, slow, shaking, and it can't be skipped; the deer's mouth moves while it types
+  { ...voice("And paint the world RED."), color: "#e3121b", speed: 7, shake: 2 },
+];
+function goToBedroom() {
+  changeScene(() => {
+    scene = "bedroom";
+    setCreature("none");
+    startDialog(NIGHT_SCRIPT, null, () => { setCreature("laugh"); playNightLaugh(); });
+  }, 1400);
+}
+function updateNight() {
+  if (scene !== "bedroom" || dialog.open || fade.active) return;
+  const t = performance.now() - creature.t0;
+  if (creature.state === "laugh" && t >= nightLaughMs()) setCreature("gone");
+  else if (creature.state === "gone" && t >= SILENCE_MS) {
+    setCreature("none");
+    startDialog([ { say: "* It's gone… you never fall back asleep.", narr: true } ], null,
+                () => changeScene(startRaidDay, 1400));
+  }
+}
+
+// ---- talking blips, one per typed letter. Keys are the name shown on the text box. ----
+const VOICE_SRC = {
+  "Lilly": "lilly.mp3", "Jace": "jace.mp3", "Tony": "tony.mp3", "Adrian": "adrian.mp3",
+  "Gabriel": "gabrel.mp3", "Customer": "customer.mp3", "???": "deer.mp3",
+};
+const VOICE_GAP_MS = 55; // shortest time between two blips, so fast text doesn't turn into a buzz
+const voices = {};
+for (const [name, src] of Object.entries(VOICE_SRC)) {
+  try { voices[name] = { next: 0, pool: [0, 1, 2, 3].map(() => { const a = new Audio(src); a.preload = "auto"; return a; }) }; } catch (e) {}
+}
+let lastBlip = 0;
+function playVoice(name) {
+  const v = voices[name], now = performance.now();
+  if (!v || now - lastBlip < VOICE_GAP_MS) return;
+  lastBlip = now;
+  const a = v.pool[v.next]; v.next = (v.next + 1) % v.pool.length;
+  try { a.volume = VOL.sfx; a.currentTime = 0; const p = a.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+}
+function speakTick() {
+  if (!dialog.open || dialog.mode !== "text") return;
+  const n = shownChars();
+  if (n <= dialog.voiced) return;
+  const fresh = (dialog.pages[dialog.page] || []).join(" ").slice(dialog.voiced, n);
+  dialog.voiced = n;
+  if (/[\p{L}\p{N}]/u.test(fresh)) playVoice(dialog.name);
+}
+
+// the deer's laugh in the bedroom; falls back to the door laugh if laugh_2.mp3 is missing
+const nightLaugh = (() => { try { const a = new Audio("laugh_2.mp3"); a.preload = "auto"; return a; } catch (e) { return null; } })();
+function playNightLaugh() {
+  if (!nightLaugh || nightLaugh.error) { playLaugh(); return; }
+  try { nightLaugh.volume = VOL.sfx; nightLaugh.currentTime = 0; const p = nightLaugh.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+}
+const nightLaughMs = () => nightLaugh && nightLaugh.duration > 0 && isFinite(nightLaugh.duration) ? nightLaugh.duration * 1000 : LAUGH_MS;
+
+// ---- the next day: the raid, and the knife by the door ----
+const KNIFE_POS = { x: 60, y: 44 }, KNIFE_SIZE = { w: 14.5, h: 13.5 };
+// the creature standing in the black doorway behind the counter
+const LURKER = { x: 92.5, y: 25, w: 9, h: 16.6 }; // just a head, peering out of the dark
+// camera for the knife cutscene: frames the doors and the knife
+const FOCUS = { zoom: 3.2, x: 66, y: 42, anchorY: 260, ms: 900 };
+const focus = { on: false, from: 0, t0: 0 };
+function focusAmount() {
+  const k = ease(Math.min(1, (performance.now() - focus.t0) / FOCUS.ms));
+  return focus.from + ((focus.on ? 1 : 0) - focus.from) * k;
+}
+function setFocus(on) { focus.from = focusAmount(); focus.on = on; focus.t0 = performance.now(); }
+const LURKER_CROP = { x: 50, y: 11, w: 105, h: 194 }; // the skull inside the 205 x 205 sprite
+const RAID_PLAYER = { x: 214, y: 122 }, RAID_FRANK = { x: 190, y: 122 };   // feet, where you come in
+const COUNTER_PLAYER = { x: 196, y: 118 }, COUNTER_FRANK = { x: 176, y: 118 };
+const KNIFE_STOP = { x: 50, y: 70 };
+const DOORWAY = { x: 30, y: 56 };
+
+function startRaidDay() {
+  scene = "bar";
+  state.mission = "raid";
+  state.knifeOnCounter = true;
+  setCreature("none");
+  player.x = RAID_PLAYER.x - player.w / 2; player.y = RAID_PLAYER.y - player.h;
+  FRANK.x = RAID_FRANK.x; FRANK.footY = RAID_FRANK.y; FRANK.cy = FRANK.footY - 12;
+  FRANK.gone = false; FRANK.following = false; FRANK.walking = false;
+  // the door is already open, so Jace stays in his usual spot, clear of the back doorway
+  JACE.state = "idle"; JACE.x = 178; DOOR.offset = -DOOR.slide; teal.state = "gone";
+  startDialog(RAID_INTRO, "frank", walkToJace);
+}
+const RAID_INTRO = [
+  { say: "* You enter L&J’s.", narr: true },
+  { say: "Hey {name}! Ready to get this show on the road? Here, take this." },
+  { run: () => { state.hasTranqGun = true; playClick(); } },
+  { say: "* You have acquired the tranquiliser gun.", narr: true },
+  { say: "Use this if anyone starts coming after you, it’ll knock ’em right out without harm! We want to arrest the owners, not hurt them. The others will be here soon, let’s head to the back and cover the other exit." },
+];
+function walkToJace() {
+  walkActors([
+    { who: "player", speed: 60, path: [{ ...COUNTER_PLAYER }] },
+    { who: "frank",  speed: 60, path: [{ ...COUNTER_FRANK }] },
+  ], () => startDialog(RAID_JACE_SCRIPT, "jace", walkToKnife));
+}
+const RAID_JACE_SCRIPT = [
+  { say: "Welcome back to L&J’s gabagool. How may I help you?", who: "jace" },
+  { say: "The floors are wet.", who: "frank" },
+  { say: "You know where it is, come on in.", who: "jace" },
+];
+function walkToKnife() {
+  walkActors([
+    { who: "player", speed: 60, path: [{ x: KNIFE_STOP.x, y: COUNTER_PLAYER.y }, { ...KNIFE_STOP }] },
+    { who: "frank",  speed: 75, path: [{ x: DOORWAY.x, y: COUNTER_FRANK.y }, { x: DOORWAY.x, y: 84 }] },
+  ], () => walkActors([ // you stop, Frank keeps going
+    { who: "frank", speed: 60, path: [{ ...DOORWAY }] },
+  ], () => {
+    FRANK.gone = true;
+    setFocus(true); // zoom in; the creature only appears now
+    startDialog(KNIFE_SCRIPT, null, () => { setFocus(false); walkThroughDoor(); });
+  }));
+}
+const GREEN = "#2fd13a", RED = "#e3121b";
+const spaced = word => word.split("").join("\u00a0"); // keeps "R E D" on one line
+const KNIFE_SCRIPT = [
+  { say: "* You walk down to the door… on the counter close to the door sits a knife. You hear a voice and stop for a second. Frank keeps going.", narr: true },
+  { ...voice("Take up this knife and PAINT THE WORLD " + spaced("GREEN") + "."), color: GREEN, speed: 12, shake: 2 },
+  voice("Wait, damn."),
+  { ...voice("I meant PAINT THE WORLD " + spaced("RED") + "."), color: RED, speed: 7, shake: 2 },
+  { say: "* Take it?", narr: true },
+  { choice: [
+      // state.route decides the ending: "bad" or "good". Check it in later scenes.
+      { label: "Paint the world red", then: [ { run: () => { state.route = "bad"; state.hasKnife = true; state.knifeOnCounter = false; } } ] },
+      { label: "Pave your own path",  then: [ { run: () => { state.route = "good"; } } ] },
+  ] },
+];
+function walkThroughDoor() {
+  walkActors([ { who: "player", speed: 60, path: [{ x: DOORWAY.x, y: KNIFE_STOP.y }, { ...DOORWAY }] } ],
+             () => changeScene(() => { if (state.route === "bad") startEvilLaugh(); else scene = "end"; }, 1400));
+}
+function drawLurker() {
+  const a = state.mission === "raid" ? focusAmount() : 0;
+  if (a <= 0 || !ready(lurkerImg)) return;
+  const full = lurkerImg.naturalWidth === 205 && lurkerImg.naturalHeight === 205;
+  const c = full ? LURKER_CROP : { x: 0, y: 0, w: lurkerImg.naturalWidth, h: lurkerImg.naturalHeight };
+  ctx.globalAlpha = a; // fades in and out with the zoom
+  ctx.drawImage(lurkerImg, c.x, c.y, c.w, c.h, LURKER.x, LURKER.y, LURKER.w, LURKER.h);
+  ctx.globalAlpha = 1;
+}
+function drawKnife() {
+  if (state.knifeOnCounter && ready(knifeImg)) ctx.drawImage(knifeImg, KNIFE_POS.x, KNIFE_POS.y, KNIFE_SIZE.w, KNIFE_SIZE.h);
+}
 
 const TEXTBOX_SRC = "text_box.avif";
 const BOX = { x: 8, y: 178, w: 304, h: 54 };
@@ -351,6 +612,11 @@ const images = LAYERS.map(load);
 const boxImg = load(TEXTBOX_SRC);
 const frankImg = load(FRANK_PORTRAIT_SRC);
 const jaceImg = load(JACE_SHEET_SRC);
+const beerImg = load(BEER_SRC);
+const knifeImg = load("knife.png");
+const lurkerImg = load("sprite_deer.png");
+const deerImg = load("deer.png");
+const deerOpenImg = load("deer_2.png");
 const speakImages = SPEAK_LAYERS.map(load);
 const bandFrames = BAND_SRC.map(load);
 const tealFrames = {
@@ -363,6 +629,301 @@ const ready = img => img.complete && img.naturalWidth > 0;
 
 const keys = {};
 let showHitboxes = false;
+
+// ---- the evil route ----
+function startEvilLaugh() {
+  scene = "laugh";
+  setFocus(false); focus.from = 0; focus.t0 = -1e9;
+  setCreature("laugh"); playNightLaugh();
+  startDialog([ { say: "* The creature from your room laughs.", narr: true } ]);
+}
+function updateEvilLaugh() {
+  if (scene !== "laugh" || dialog.open || fade.active) return;
+  if (performance.now() - creature.t0 >= nightLaughMs()) changeScene(startEvilBar, 1000);
+}
+function startEvilBar() {
+  scene = "speakeasy";
+  setCreature("none");
+  state.beerOnCounter = false;
+  player.x = 160 - player.w / 2; player.y = 135 - player.h;
+  FRANK.x = 190; FRANK.footY = 135; FRANK.cy = FRANK.footY - 12;
+  FRANK.gone = false; FRANK.following = false; FRANK.walking = false; FRANK.askedBooze = true;
+  startDialog(evilScript(), "frank", () => changeScene(() => startBattle("frank"), 700));
+}
+function evilScript() {
+  const ask = { say: "Hey, you doing alright? You don’t look too good." };
+  const pick = { choice: [] };
+  pick.choice.push(
+    { label: "I’m sorry Frank.", then: [ { say: "What? What are you-" } ] },
+    { label: "Goodnight Frank, your death will be a fitting appetizer.", then: [ { say: "What? Why would you-" } ] },
+    { label: "Spare Frank", then: [
+        { say: "* You have already made your choice. His fate was sealed the moment you picked up that knife.", narr: true, color: RED },
+        ask, pick ] },
+  );
+  return [ { say: "* You walk into the bar and find Frank.", narr: true }, ask, pick ];
+}
+
+// ---- BATTLES (ported from Olivarune) ----
+// To make a new fight, add an entry here and call startBattle("its name").
+//   attacks: false  -> they never attack, it's just your turn over and over
+//   attacks: true   -> they talk, then you dodge (patterns 0-6 are Olivarune's)
+//   damage: a number to force how hard you hit, or leave it out to use the timing bar (12-50)
+const BATTLES = {
+  frank: {
+    name: "Frank", img: () => frankImg, hp: 300, attacks: false, damage: 9999,
+    opening: [ { say: "I’m not going to hurt you, you are my 9th best friend!" } ],
+    dying:   [ { say: "You… You really hated me… why… why" } ],
+    after:   [ { say: "* He fades to dust.", narr: true } ],
+    win: () => changeScene(() => { scene = "end"; }, 1400),
+  },
+};
+
+// optional art from Olivarune: tries next to index.html, then in image/. Plain shapes are drawn if it's missing.
+function loadOptional(name) {
+  const img = new Image();
+  let triedFolder = false;
+  img.onerror = () => { if (!triedFolder) { triedFolder = true; img.src = "image/" + name; } };
+  img.src = name;
+  return img;
+}
+const ART = {
+  fight: loadOptional("fight.avif"), heal: loadOptional("heal.avif"),
+  heart: loadOptional("heart.avif"), rock: loadOptional("rock.avif"),
+};
+
+// same numbers as Olivarune: a 360 x 215 battle screen with a 200 x 150 dodge box
+const BT = { W: 360, H: 215, AX: 80, AY: 50, AW: 200, AH: 150, scale: 1.65 };
+BT.x = (VIEW_W - BT.W * BT.scale) / 2;
+BT.y = VIEW_H - BT.H * BT.scale;
+const PMAX = 100, HIT_R = 11, GABAGOOL_HEAL = 30, BEER_DAMAGE = 10, DUST_MS = 2600;
+const B = { def: null, id: null, st: "off", tm: 0, sel: 0, php: PMAX, ehp: 0, shown: 0, gab: 5, round: 0,
+            hx: 0, hy: 0, bl: [], sp: 0, inv: 0, mk: 0, dmg: 0, note: "", taunt: "", hadBeer: false };
+
+function startBattle(id) {
+  const def = BATTLES[id];
+  scene = "battle";
+  Object.assign(B, { def, id, st: "menu", tm: 0, sel: 0, php: PMAX, ehp: def.hp, shown: def.hp, gab: 5, round: 0,
+                     bl: [], sp: 0, inv: 0, note: "", taunt: "", hadBeer: !!state.hasBeer });
+  for (const k in keys) keys[k] = false;
+  if (def.opening) startDialog(def.opening, null, def.attacks ? enemyTurn : null, def.name);
+  else if (def.attacks) enemyTurn();
+}
+function setBattle(st) { B.st = st; B.tm = 0; B.sel = 0; }
+function enemyTurn() {
+  const list = B.def.taunts || ["..."];
+  B.taunt = list[Math.floor(Math.random() * list.length)];
+  B.bl = []; B.sp = 0; B.hx = BT.AX + BT.AW / 2; B.hy = BT.AY + BT.AH / 2;
+  setBattle("talk");
+}
+function afterYourTurn() {
+  B.round++;
+  if (B.def.attacks) enemyTurn(); else setBattle("menu");
+}
+function loseBattle() {
+  B.bl = []; setBattle("over");
+  startDialog([ { say: "* (One more time...)", narr: true } ], null, () => { state.hasBeer = B.hadBeer; startBattle(B.id); });
+}
+function killEnemy() {
+  setBattle("dying");
+  startDialog(B.def.dying || [], null, () => setBattle("dust"), B.def.name);
+}
+
+// what you can press right now
+function battleButtons() {
+  if (B.st === "menu") return [
+    { img: "fight", label: "FIGHT", x: 70,  y: 100, w: 100, h: 44, go: () => setBattle("bar") },
+    { img: "heal",  label: "HEAL",  x: 190, y: 100, w: 100, h: 44, go: () => setBattle("items") },
+  ];
+  if (B.st === "items") {
+    const list = [ { label: "Eat gabagool (x" + B.gab + ")", off: B.gab <= 0 || B.php >= PMAX, go: eatGabagool } ];
+    if (state.hasBeer) list.push({ label: "Drink beer", go: drinkBeer });
+    list.push({ label: "Back", go: () => setBattle("menu") });
+    return list.map((b, i) => ({ ...b, x: 90, y: 100 + i * 30, w: 180, h: 24 }));
+  }
+  return [];
+}
+function eatGabagool() {
+  const old = B.php;
+  B.gab--; B.php = Math.min(PMAX, B.php + GABAGOOL_HEAL);
+  B.note = "+" + (B.php - old) + " HP"; setBattle("ate");
+}
+function drinkBeer() {
+  state.hasBeer = false;
+  B.php -= BEER_DAMAGE;
+  B.note = "-" + BEER_DAMAGE + " HP"; setBattle("ate");
+}
+function pressButton(i) {
+  const b = battleButtons()[i];
+  if (!b || b.off) return;
+  playClick(); b.go();
+}
+function strike() {
+  if (B.st !== "bar") return;
+  B.dmg = B.def.damage || Math.round(12 + 38 * (1 - Math.abs(B.mk - 0.5) * 2));
+  B.ehp = Math.max(0, B.ehp - B.dmg);
+  playClick(); setBattle("hit");
+}
+function battleKey(k) {
+  if (B.st === "bar") { if (k === "e" || k === " " || k === "enter") strike(); return; }
+  if (B.st === "items" && (k === "escape" || k === "backspace")) { setBattle("menu"); return; }
+  const n = battleButtons().length;
+  if (!n) return;
+  if (["arrowleft", "arrowup", "a", "w"].includes(k)) B.sel = (B.sel + n - 1) % n;
+  else if (["arrowright", "arrowdown", "d", "s"].includes(k)) B.sel = (B.sel + 1) % n;
+  else if (k === "e" || k === " " || k === "enter") pressButton(B.sel);
+}
+canvas.addEventListener("pointerdown", e => {
+  if (phase !== "game" || scene !== "battle" || fade.active) return;
+  if (dialog.open) { interact(); return; }
+  if (B.st === "bar") { strike(); return; }
+  const r = canvas.getBoundingClientRect();
+  const x = ((e.clientX - r.left) / r.width * VIEW_W - BT.x) / BT.scale;
+  const y = ((e.clientY - r.top) / r.height * VIEW_H - BT.y) / BT.scale;
+  const i = battleButtons().findIndex(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
+  if (i >= 0) pressButton(i);
+});
+
+// Olivarune's seven rock patterns, one per round
+function spawnRocks(dt) {
+  const { AX, AY, AW, AH } = BT, R = Math.random, bl = B.bl;
+  const m = Math.min(1.8, 1 + 0.12 * B.round), p = B.def.patterns ? B.def.patterns[B.round % B.def.patterns.length] : B.round % 7;
+  B.sp += dt;
+  const due = every => { if (B.sp <= every / m) return false; B.sp = 0; return true; };
+  if (p === 0 && due(250)) bl.push({ x: AX + R() * AW, y: AY, vx: 0, vy: (2 + R()) * m });
+  if (p === 1 && due(1000)) { const gap = Math.floor(R() * 6); for (let i = 0; i < 8; i++) if (i < gap || i > gap + 2) bl.push({ x: AX + 12 + i * 25, y: AY, vx: 0, vy: 1.5 * m }); }
+  if (p === 2 && due(650)) { const x = R() < 0.5 ? AX : AX + AW, y = AY + R() * AH, a = Math.atan2(B.hy - y, B.hx - x); bl.push({ x, y, vx: Math.cos(a) * 1.8 * m, vy: Math.sin(a) * 1.8 * m }); }
+  if (p === 3 && due(1100)) { const gap = Math.floor(R() * 4), L = R() < 0.5; for (let i = 0; i < 6; i++) if (i < gap || i > gap + 2) bl.push({ x: L ? AX : AX + AW, y: AY + 12 + i * 25, vx: (L ? 1 : -1) * 1.5 * m, vy: 0 }); }
+  if (p === 4 && due(1200)) for (let i = 0; i < 7; i++) { const a = Math.PI * (0.2 + 0.6 * i / 6); bl.push({ x: AX + AW / 2, y: AY, vx: Math.cos(a) * 1.7 * m, vy: Math.sin(a) * 1.7 * m }); }
+  if (p === 5 && due(800)) bl.push({ x: AX + R() * AW, y: AY, vx: (R() < 0.5 ? -1 : 1) * (1.4 + R()) * m, vy: 1.6 * m, bn: 3 });
+  if (p === 6 && due(450)) {
+    const e = Math.floor(R() * 4), s = 1.9 * m;
+    if (e === 0) bl.push({ x: AX + R() * AW, y: AY, vx: 0, vy: s });
+    else if (e === 1) bl.push({ x: AX + R() * AW, y: AY + AH, vx: 0, vy: -s });
+    else if (e === 2) bl.push({ x: AX, y: AY + R() * AH, vx: s, vy: 0 });
+    else bl.push({ x: AX + AW, y: AY + R() * AH, vx: -s, vy: 0 });
+  }
+}
+function updateBattle(seconds) {
+  if (dialog.open || fade.active) return;
+  const dt = seconds * 1000;
+  const { AX, AY, AW, AH } = BT;
+  B.tm += dt;
+  B.shown = Math.max(B.ehp, B.shown - B.def.hp * seconds * 1.5); // their HP bar drains
+  if (B.st === "talk") { if (B.tm > Math.max(1800, B.taunt.length * 30 + 900)) setBattle("dodge"); }
+  else if (B.st === "dodge") {
+    const v = 2.6 * dt / 16;
+    if (keys.arrowleft || keys.a) B.hx -= v;
+    if (keys.arrowright || keys.d) B.hx += v;
+    if (keys.arrowup || keys.w) B.hy -= v;
+    if (keys.arrowdown || keys.s) B.hy += v;
+    B.hx = Math.max(AX + 6, Math.min(AX + AW - 6, B.hx));
+    B.hy = Math.max(AY + 6, Math.min(AY + AH - 6, B.hy));
+    spawnRocks(dt); B.inv -= dt;
+    for (const b of B.bl) {
+      b.x += b.vx * dt / 16; b.y += b.vy * dt / 16;
+      if (b.bn !== undefined) {
+        if (b.x < AX + 4 || b.x > AX + AW - 4) { b.vx *= -1; b.x = Math.max(AX + 4, Math.min(AX + AW - 4, b.x)); b.bn--; }
+        if (b.y > AY + AH - 4) { b.vy *= -1; b.y = AY + AH - 4; b.bn--; }
+        if (b.bn < 0) b.y = 9999;
+      }
+      if (B.inv <= 0 && (b.x - B.hx) ** 2 + (b.y - B.hy) ** 2 < HIT_R * HIT_R) { B.php -= 15; B.inv = 900; b.y = 9999; }
+    }
+    B.bl = B.bl.filter(b => b.y > AY - 25 && b.y < AY + AH + 10 && b.x > AX - 20 && b.x < AX + AW + 20);
+    if (B.php <= 0) loseBattle();
+    else if (B.tm > 7000) { B.bl = []; setBattle("menu"); }
+  }
+  else if (B.st === "bar") B.mk = (Math.sin(B.tm / 250 - Math.PI / 2) + 1) / 2;
+  else if (B.st === "hit" && B.tm > 900) { if (B.ehp <= 0) killEnemy(); else afterYourTurn(); }
+  else if (B.st === "ate" && B.tm > 900) { if (B.php <= 0) loseBattle(); else afterYourTurn(); }
+  else if (B.st === "dust" && B.tm > DUST_MS) {
+    setBattle("over");
+    startDialog(B.def.after || [], null, B.def.win);
+  }
+}
+
+function drawEnemy() {
+  const img = B.def.img();
+  if (B.st === "over" && B.ehp <= 0) return;
+  const has = ready(img);
+  const nw = has ? img.naturalWidth : 20, nh = has ? img.naturalHeight : 36;
+  const k = 345 / nh, w = nw * k, h = nh * k;
+  const shake = B.st === "hit" ? Math.sin(B.tm / 25) * 14 * Math.max(0, 1 - B.tm / 900) : 0;
+  const x = VIEW_W / 2 - w / 2 + shake, y = 12;
+  if (B.st !== "dust") {
+    if (has) ctx.drawImage(img, x, y, w, h);
+    else { ctx.fillStyle = "#777"; ctx.fillRect(x, y, w, h); }
+    return;
+  }
+  // crumble to dust, from the head down
+  const cols = 24, rows = 40, t = B.tm / DUST_MS;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const noise = ((Math.sin(r * 91.7 + c * 47.3) * 43758.5) % 1 + 1) % 1;
+    const a = Math.max(0, (t - (r / rows * 0.55 + noise * 0.15)) / 0.3);
+    if (a >= 1) continue;
+    const dx = x + c * w / cols + a * (20 + noise * 80), dy = y + r * h / rows - a * (10 + noise * 50);
+    const size = 1 - a * 0.6;
+    ctx.globalAlpha = 1 - a;
+    if (has) ctx.drawImage(img, c * nw / cols, r * nh / rows, nw / cols, nh / rows, dx, dy, w / cols * size + 0.5, h / rows * size + 0.5);
+    else { ctx.fillStyle = "#777"; ctx.fillRect(dx, dy, w / cols * size, h / rows * size); }
+  }
+  ctx.globalAlpha = 1;
+}
+function drawBattle() {
+  const { AX, AY, AW, AH } = BT, def = B.def;
+  ctx.setTransform(viewK, 0, 0, viewK, 0, 0);
+  drawEnemy();
+  ctx.setTransform(viewK * BT.scale, 0, 0, viewK * BT.scale, viewK * BT.x, viewK * BT.y);
+  const label = (t, x, y, color, size, align) => {
+    ctx.fillStyle = color || "#fff"; ctx.font = "bold " + (size || 14) + "px monospace";
+    ctx.textAlign = align || "center"; ctx.textBaseline = "middle"; ctx.fillText(t, x, y);
+  };
+  // their HP, then yours
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.strokeRect(80, 10, 200, 10);
+  ctx.fillStyle = "#e33"; ctx.fillRect(81, 11, 198 * B.shown / def.hp, 8);
+  label(def.name, 74, 15, "#fff", 11, "right");
+  ctx.fillStyle = "#600"; ctx.fillRect(96, 28, 120, 10);
+  ctx.fillStyle = "#ff0"; ctx.fillRect(96, 28, 120 * Math.max(0, B.php) / PMAX, 10);
+  label((state.playerName || "YOU") + " " + Math.max(0, B.php) + "/" + PMAX, 224, 33, "#fff", 10, "left");
+  label("GABAGOOL x" + B.gab, 90, 33, "#fff", 10, "right");
+
+  if (dialog.open || B.st === "over" || B.st === "dying" || B.st === "dust") return;
+
+  if (["talk", "dodge", "bar", "hit", "ate"].includes(B.st)) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.strokeRect(AX, AY, AW, AH); }
+  if (B.st === "talk" || B.st === "dodge") {
+    ctx.save(); ctx.beginPath(); ctx.rect(AX, AY, AW, AH); ctx.clip();
+    for (const b of B.bl) {
+      if (ready(ART.rock)) ctx.drawImage(ART.rock, Math.round(b.x - 9), Math.round(b.y - 10), 18, 20);
+      else { ctx.fillStyle = "#bbb"; ctx.beginPath(); ctx.arc(b.x, b.y, 6, 0, Math.PI * 2); ctx.fill(); }
+    }
+    ctx.restore();
+    if (!(B.st === "dodge" && B.inv > 0 && Math.floor(B.tm / 80) % 2)) {
+      if (ready(ART.heart)) ctx.drawImage(ART.heart, Math.round(B.hx - 9), Math.round(B.hy - 10), 18, 20);
+      else { ctx.fillStyle = "#f22"; ctx.fillRect(B.hx - 6, B.hy - 6, 12, 12); }
+    }
+    if (B.st === "talk") label(B.taunt, AX + AW / 2, AY + 20, "#fff", 9);
+  }
+  if (B.st === "bar") {
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.strokeRect(AX + 10, AY + AH / 2 - 14, AW - 20, 28);
+    ctx.fillStyle = "#3c3"; ctx.fillRect(AX + AW / 2 - 15, AY + AH / 2 - 12, 30, 24);
+    ctx.fillStyle = "#fff"; ctx.fillRect(AX + 10 + B.mk * (AW - 20) - 2, AY + AH / 2 - 18, 4, 36);
+    label("TAP / SPACE!", AX + AW / 2, AY + 20, "#ff0", 13);
+  }
+  if (B.st === "hit") label("-" + B.dmg, AX + AW / 2, AY + AH / 2, "#f55", 30);
+  if (B.st === "ate") label(B.note, AX + AW / 2, AY + AH / 2, B.note[0] === "+" ? "#5f5" : "#f55", 30);
+  if (B.st === "items") label("Gabagool heals " + GABAGOOL_HEAL + " HP." + (state.hasBeer ? " Beer... doesn’t." : ""), BT.W / 2, 72, "#fff", 11);
+
+  battleButtons().forEach((b, i) => {
+    const sel = i === B.sel, img = b.img && ART[b.img];
+    if (img && ready(img)) {
+      const h = b.w * img.naturalHeight / img.naturalWidth;
+      ctx.drawImage(img, b.x, b.y + (b.h - h) / 2, b.w, h);
+    } else {
+      ctx.strokeStyle = sel ? "#ff0" : "#f80"; ctx.lineWidth = 2; ctx.strokeRect(b.x, b.y, b.w, b.h);
+      label(b.label, b.x + b.w / 2, b.y + b.h / 2 + 1, b.off ? "#666" : sel ? "#ff0" : "#f80", b.img ? 18 : 12);
+    }
+    if (sel) label("▶", b.x - 9, b.y + b.h / 2, "#ff0", 12);
+  });
+}
 
 const SPEAKER_NAMES = { frank: "Frank", jace: "Jace" };
 const SPEAK_NAMES = { bartender: "Lilly", greenShirt: "Gabriel", silhouette: "Mysterious Stranger", greyHair: "Tony", orangeShirt: "Adrian" };
@@ -425,13 +986,14 @@ function showText(raw) {
   dialog.page = 0;
   dialog.mode = "text";
   dialog.start = performance.now();
+  dialog.voiced = 0;
 }
 function pageTotal() {
   const p = dialog.pages[dialog.page];
   return p ? p.reduce((a, l) => a + l.length, 0) + p.length - 1 : 0;
 }
 function shownChars() {
-  return Math.min(pageTotal(), Math.floor((performance.now() - dialog.start) / 1000 * TEXT_SPEED));
+  return Math.min(pageTotal(), Math.floor((performance.now() - dialog.start) / 1000 * (dialog.speed || TEXT_SPEED)));
 }
 function atLastPage() { return dialog.page >= dialog.pages.length - 1; }
 
@@ -458,6 +1020,10 @@ function nextNode() {
     if (n.run) { n.run(); continue; }
     if (n.say !== undefined) {
       dialog.narr = !!n.narr;
+      dialog.color = n.color || null;
+      dialog.slow = !!n.speed;
+      dialog.speed = n.speed || TEXT_SPEED;
+      dialog.shake = n.shake || 0;
       dialog.speaker = n.narr ? null : (n.who || dialog.baseSpeaker);
       dialog.name = n.narr ? null : (n.name || SPEAKER_NAMES[dialog.speaker] || dialog.baseName);
       return showText(n.say);
@@ -481,6 +1047,7 @@ function confirmInput() {
   nextNode();
 }
 function tickDialog() {
+  speakTick();
   if (!dialog.open || dialog.mode !== "text" || !atLastPage()) return;
   const nxt = dialog.queue[0];
   if (nxt && (nxt.choice || nxt.input) && shownChars() >= pageTotal()) nextNode();
@@ -504,12 +1071,12 @@ function startJaceScene() {
   JACE.state = "talking";
   startDialog(JACE_SCRIPT, "jace");
 }
-const fade = { active: false, phase: "out", t0: 0, then: null };
-function changeScene(then) {
-  fade.active = true; fade.phase = "out"; fade.t0 = performance.now(); fade.then = then;
+const fade = { active: false, phase: "out", t0: 0, then: null, ms: FADE_MS };
+function changeScene(then, ms = FADE_MS) {
+  fade.active = true; fade.phase = "out"; fade.t0 = performance.now(); fade.then = then; fade.ms = ms;
 }
 function updateFade() {
-  if (!fade.active || (performance.now() - fade.t0) < FADE_MS) return;
+  if (!fade.active || (performance.now() - fade.t0) < fade.ms) return;
   if (fade.phase === "out") {
     const cb = fade.then; fade.then = null;
     if (cb) cb();
@@ -517,7 +1084,7 @@ function updateFade() {
   } else fade.active = false;
 }
 function fadeAlpha() {
-  const t = Math.min(1, (performance.now() - fade.t0) / FADE_MS);
+  const t = Math.min(1, (performance.now() - fade.t0) / fade.ms);
   return fade.phase === "out" ? t : 1 - t;
 }
 function enterSpeakeasy() {
@@ -559,6 +1126,11 @@ function peekAmount() {
   return 0;
 }
 function camera() {
+  const f = scene === "bar" ? focusAmount() : 0;
+  if (f > 0) {
+    const z = 1 + (FOCUS.zoom - 1) * f;
+    return { z, tx: f * (VIEW_W / 2 - FOCUS.x * SCALE * FOCUS.zoom), ty: f * (FOCUS.anchorY - FOCUS.y * SCALE * FOCUS.zoom) };
+  }
   const e = peekAmount();
   const wx = DOOR_WINDOW.x + DOOR_WINDOW.w / 2, wy = DOOR_WINDOW.y + DOOR_WINDOW.h / 2;
   return { z: 1 + (PEEK.zoom - 1) * e,
@@ -581,8 +1153,9 @@ function speakTarget() {
 
 function talkTarget() {
   if (cutscene() || fade.active || peek.state !== "none") return null;
+  if (scene !== "bar" && scene !== "speakeasy") return null;
   if (scene === "speakeasy") {
-    if (distTo(FRANK.x, FRANK.cy) <= FRANK.talkRange)
+    if (!FRANK.gone && distTo(FRANK.x, FRANK.cy) <= FRANK.talkRange)
       return { x: FRANK.x, top: frankTop(), talk: () => startDialog(frankBoozeAsk(false), "frank") };
     return speakTarget();
   }
@@ -590,7 +1163,7 @@ function talkTarget() {
     return { x: teal.x, top: teal.y - 18, talk: () => startDialog([{ say: teal.line }], null, null, TEAL_NAME) };
   if (!FRANK.following && distTo(FRANK.x, FRANK.cy) <= FRANK.talkRange)
     return { x: FRANK.x, top: frankTop(),
-             talk: () => startDialog(frankRepeat(), "frank") };
+             talk: () => state.mission === "table" ? startFrankTable() : startDialog(frankRepeat(), "frank") };
   return null;
 }
 
@@ -644,11 +1217,12 @@ function updateJace(dt) {
 
 function interact() {
   if (fade.active) return;
+  if (scene === "end") { location.reload(); return; }
   if (!dialog.open) { const t = talkTarget(); if (t) t.talk(); return; }
   if (dialog.mode === "choice") return confirmChoice();
   if (dialog.mode !== "text") return;
-  if (shownChars() < pageTotal()) { dialog.start = -1e9; return; }
-  if (!atLastPage()) { dialog.page++; dialog.start = performance.now(); }
+  if (shownChars() < pageTotal()) { if (!dialog.slow) { dialog.start = -1e9; dialog.voiced = pageTotal(); } return; }
+  if (!atLastPage()) { dialog.page++; dialog.start = performance.now(); dialog.voiced = 0; }
   else nextNode();
 }
 
@@ -661,7 +1235,24 @@ function handleInputKey(e) {
   if (e.key === "Backspace" || e.key === " " || e.key.startsWith("Arrow")) e.preventDefault();
 }
 
+// DEBUG: press 2 to jump straight to day two. Delete this and its line below before release.
+function debugDayTwo() {
+  dialog.open = false; dialog.queue = []; dialog.onEnd = null;
+  act.moves = []; act.then = null;
+  fade.active = false; fade.then = null;
+  peek.state = "none"; peek.eyes = 0;
+  focus.on = false; focus.from = 0; focus.t0 = -1e9;
+  stopMusic();
+  for (const a of [laughSound, nightLaugh]) if (a) { try { a.pause(); } catch (e) {} }
+  for (const k in keys) keys[k] = false;
+  Object.assign(state, { route: null, hasKnife: false, hasTranqGun: false });
+  FRANK.met = true; FRANK.trail = [];
+  phase = "game"; canvas.style.cursor = "default";
+  startRaidDay();
+}
+
 addEventListener("keydown", e => {
+  if (e.key === "2" && !e.repeat && !(dialog.open && dialog.mode === "input")) { debugDayTwo(); return; }
   if (phase === "menu") { menuKey(e); return; }
 
   if (dialog.open && dialog.mode === "input") { handleInputKey(e); return; }
@@ -681,6 +1272,11 @@ addEventListener("keydown", e => {
 
   if (e.repeat) { if (k.startsWith("arrow") || k === " ") e.preventDefault(); return; }
   keys[k] = true;
+  if (scene === "battle" && !dialog.open) {
+    if (!fade.active) battleKey(k);
+    if (k.startsWith("arrow") || k === " " || k === "backspace") e.preventDefault();
+    return;
+  }
   if (k === "h") showHitboxes = !showHitboxes;
   if (k === "e" || k === " " || k === "enter") interact();
   if (k.startsWith("arrow") || k === " ") e.preventDefault();
@@ -688,7 +1284,7 @@ addEventListener("keydown", e => {
 addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
 addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
 
-const GAME_TITLE = "Oliva's Bar Busters";
+const GAME_TITLE = "Frank's Bar Busters";
 const MENU_ITEMS = ["Play", "Options", "Controls"];
 const MENU_BTN = { w: 96, h: 22, gap: 8, y: 118 };
 const MENU_BACK = { x: 112, y: 196, w: 96, h: 22 };
@@ -827,17 +1423,24 @@ function update(dt) {
   if (phase === "menu") { updateFade(); return; }
   updateTeal(dt);
   updateFrank(dt);
+  updateAct(dt);
   updateJace(dt);
   tickDialog();
   updateFade();
   updatePeek();
   updateMusicVolume(dt);
+  updateNight();
+  updateEvilLaugh();
+  if (scene === "battle") { updateBattle(dt); return; }
   if (dialog.open || cutscene() || fade.active || peek.state !== "none") return;
+  if (scene !== "bar" && scene !== "speakeasy") return;
 
   if (scene === "speakeasy" && FRANK.askedBooze === false) { FRANK.askedBooze = true; startDialog(frankBoozeAsk(true), "frank"); return; }
 
   if (scene === "bar") {
     if (!FRANK.met && distTo(FRANK.x, FRANK.cy) <= FRANK.triggerRange) { startFrankScene(); return; }
+
+    if (state.mission === "table" && distTo(FRANK.x, FRANK.cy) <= FRANK.triggerRange) { startFrankTable(); return; }
 
     if (state.mission === "counter" && JACE.state === "idle" &&
         distTo(JACE.x, 62) <= JACE.frontRange && Math.hypot(FRANK.x - player.x - player.w / 2, FRANK.footY - player.y - player.h) <= 50) {
@@ -857,6 +1460,7 @@ function update(dt) {
   if (!hits(feetRect(player.x, player.y + dy))) player.y += dy;
 
   if (scene === "bar" && state.mission === "open" && overlaps(feetRect(player.x, player.y), DOOR_EXIT)) enterSpeakeasy();
+  if (scene === "speakeasy" && state.ordered && overlaps(feetRect(player.x, player.y), SPEAK_EXIT)) leaveSpeakeasy();
 }
 
 function drawTextBox(b) {
@@ -910,6 +1514,7 @@ function drawSpeakeasy() {
   let f = Math.floor(performance.now() / BAND_MS) % 2 ? b : a;
   if (!ready(f)) f = ready(a) ? a : b;
   if (ready(f)) ctx.drawImage(f, 0, 0);
+  if (state.beerOnCounter && ready(beerImg)) ctx.drawImage(beerImg, BEER_POS.x, BEER_POS.y);
   drawWindowEyes();
 }
 
@@ -949,6 +1554,36 @@ function drawJace() {
   ctx.beginPath(); ctx.rect(0, 0, 320, JACE.clipY); ctx.clip();
   ctx.drawImage(jaceImg, f.sx, 0, f.w, JACE_FRAMES.h, Math.round(JACE.x - f.w / 2), JACE.top, f.w, JACE_FRAMES.h);
   ctx.restore();
+}
+
+// Drawn in full canvas pixels (960 x 720) on top of pure black.
+function drawNight() {
+  ctx.setTransform(viewK, 0, 0, viewK, 0, 0);
+  const t = performance.now() - creature.t0;
+  let img = null, size = 410, alpha = 1, dx = 0, dy = 0, cy = 250;
+  if (creature.state === "approach") {
+    const k = ease(Math.min(1, t / APPROACH_MS));
+    img = deerImg; size = 150 + 260 * k; alpha = k;
+  } else if (creature.state === "face") {
+    const talking = dialog.open && dialog.slow && shownChars() < pageTotal();
+    img = talking && Math.floor(performance.now() / 180) % 2 ? deerOpenImg : deerImg;
+  } else if (creature.state === "laugh") {
+    img = Math.floor(t / 130) % 2 ? deerImg : deerOpenImg;
+    size = 615; cy = VIEW_H / 2;
+    dx = Math.sin(t / 23) * 7; dy = Math.cos(t / 31) * 7;
+  }
+  if (!img || !ready(img)) return;
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(img, VIEW_W / 2 - size / 2 + dx, cy - size / 2 + dy, size, size);
+  ctx.globalAlpha = 1;
+}
+function drawEnd() {
+  ctx.setTransform(viewK, 0, 0, viewK, 0, 0);
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillStyle = "#f5d77a"; ctx.font = "bold 56px monospace";
+  ctx.fillText("TO BE CONTINUED", VIEW_W / 2, VIEW_H / 2);
+  ctx.fillStyle = "#aaa"; ctx.font = "bold 18px monospace";
+  ctx.fillText("Press E, Space or Enter to return to the menu", VIEW_W / 2, VIEW_H - 24);
 }
 
 function drawMissing() {
@@ -1045,6 +1680,18 @@ function draw() {
 
   if (phase === "menu") { drawMenu(); drawMissing(); drawFade(); return; }
 
+  if (scene === "end") { drawEnd(); drawFade(); return; }
+  if (scene === "battle") {
+    drawBattle(); ctx.setTransform(viewK, 0, 0, viewK, 0, 0); drawMissing();
+    if (dialog.open && ready(boxImg)) drawDialog();
+    drawFade(); return;
+  }
+  if (scene === "bedroom" || scene === "laugh") {
+    drawNight(); ctx.setTransform(viewK, 0, 0, viewK, 0, 0); drawMissing();
+    if (dialog.open && ready(boxImg)) drawDialog();
+    drawFade(); return;
+  }
+
   const cam = camera();
   ctx.setTransform(viewK * SCALE * cam.z, 0, 0, viewK * SCALE * cam.z, viewK * cam.tx, viewK * cam.ty);
   if (scene === "speakeasy") drawSpeakeasy();
@@ -1059,8 +1706,11 @@ function draw() {
     } else ctx.drawImage(img, 0, 0);
   });
 
+  if (scene === "bar") { drawLurker(); drawKnife(); }
+
   const playerFoot = player.y + player.h;
-  if (FRANK.footY <= playerFoot) { drawFrank(); drawPlayer(); } else { drawPlayer(); drawFrank(); }
+  if (FRANK.gone) drawPlayer();
+  else if (FRANK.footY <= playerFoot) { drawFrank(); drawPlayer(); } else { drawPlayer(); drawFrank(); }
 
   if (showHitboxes) {
     ctx.fillStyle = "rgba(255,0,0,0.35)";
@@ -1128,12 +1778,19 @@ function drawDialog() {
   const tx = (BOX.x + PAD) * SCALE, ty = (BOX.y + 12) * SCALE;
   ctx.font = "bold 24px monospace";
   ctx.textAlign = "left"; ctx.textBaseline = "top";
-  ctx.fillStyle = dialog.narr ? "#f5d77a" : "#fff";
+  ctx.fillStyle = dialog.color || (dialog.narr ? "#f5d77a" : "#fff");
   const lines = dialog.pages[dialog.page] || [];
   let left = shownChars();
   lines.forEach((ln, i) => {
     if (left <= 0) return;
-    ctx.fillText(ln.slice(0, left), tx, ty + i * 30);
+    const part = ln.slice(0, left);
+    if (!dialog.shake) ctx.fillText(part, tx, ty + i * 30);
+    else {
+      // each letter jitters on its own
+      const jitter = () => Math.round((Math.random() * 2 - 1) * dialog.shake);
+      let cx = tx;
+      for (const ch of part) { ctx.fillText(ch, cx + jitter(), ty + i * 30 + jitter()); cx += ctx.measureText(ch).width; }
+    }
     left -= ln.length + 1;
   });
 
@@ -1148,9 +1805,14 @@ function drawDialog() {
     const n = dialog.choices.length, gap = 4;
     ctx.font = "bold 24px monospace";
     const ws = dialog.choices.map(c => Math.max(58, Math.ceil(ctx.measureText(c.label).width / SCALE) + 24));
-    const xs = []; for (let i = n - 1, cur = right; i >= 0; i--) { cur -= ws[i]; xs[i] = cur; cur -= gap; }
+    const stacked = ws.reduce((s, w) => s + w + gap, -gap) > BOX.w;
+    const xs = [], ys = [];
+    if (stacked) {
+      const w = Math.min(BOX.w, Math.max(...ws) + 8);
+      for (let i = 0; i < n; i++) { ws[i] = w; xs[i] = right - w; ys[i] = BOX.y - 18 - (n - i) * 24; }
+    } else for (let i = n - 1, cur = right; i >= 0; i--) { cur -= ws[i]; xs[i] = cur; ys[i] = top; cur -= gap; }
     dialog.choices.forEach((c, i) => {
-      const bx = xs[i], bw = ws[i];
+      const bx = xs[i], bw = ws[i], top = ys[i];
       drawTextBox({ x: bx, y: top, w: bw, h: 22 });
       ctx.fillStyle = "#fff"; ctx.textBaseline = "middle";
       ctx.textAlign = "left";
