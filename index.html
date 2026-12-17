@@ -867,9 +867,76 @@ const BATTLES = {
   jaceTrue: {   // the real fight, after the white-out
     stands: true, crumbles: true, lastStand: true, shieldAtHalf: true,
     name: "Jace", img: () => jaceImg, crop: { x: 0, y: 0, w: 22, h: 40 }, hp: 300, attacks: true, youFirst: true,
-    win: () => { changeScene(() => { riot.on = false; scene = "end"; }, 1400); },
+    win: () => { changeScene(startLillyScene, 1400); },
+  },
+  lilly: {
+    name: "Lilly", img: () => lillyImg, color: "#8e44ad", hp: 400, attacks: true, youFirst: true,
+    souls: true, patterns: [1, 4, 6, 3, 5, 2, 0],   // her attacks are grey soul hearts
+    start: () => startLillyIntro(),
+    win: () => { changeScene(() => { scene = "end"; }, 1400); },
   },
 };
+
+// ---- Lilly, after Jace dies ----
+const SOUL_COUNT = 8;      // Frank, six officers, Jace
+const ABSORB_MS = 2200;
+const soulFx = { on: false, t0: 0 };
+let lillySeen = false;     // the intro only plays once, not on every retry
+function startLillyScene() {
+  riot.on = false; scene = "after"; lillySeen = false;
+  stopMusic(); stopSong(REFUSE); stopSong(JUSTICE);
+  startDialog([
+    narrate("* You have defeated Jace."),
+    narrate("* Everyone is gone. You walk over to the bar door, but Lilly blocks your way…"),
+    { say: "You… you have ruined my business! My hopes and dreams, reduced to ashes alongside my friends!" },
+  ], null, () => changeScene(() => startBattle("lilly"), 700), "Lilly");
+}
+function startLillyIntro() {
+  soulFx.on = false;
+  if (lillySeen) return;
+  startDialog([
+    narrate("* You enter battle."),
+    { say: "I call upon you wayward souls! LEND ME YOUR POWER!" },
+    { run: () => { soulFx.on = true; soulFx.t0 = performance.now(); } },
+    narrate("* The souls of all you have killed orbit around Lilly…"),
+  ], null, () => setBattle("absorb"), "Lilly");
+}
+function lillyPowersUp() {
+  soulFx.on = false; lillySeen = true;
+  riot.flash = performance.now();
+  setBattle("over");
+  startDialog([
+    narrate("* She absorbs them. In a flash of light her power has increased exponentially. She looks at you."),
+    { say: "With our powers combined you will soon fall! Stand ready!" },
+  ], null, () => setBattle("menu"), "Lilly");
+}
+// the player's heart, recoloured grey
+let greyHeart = null;
+function getGreyHeart() {
+  if (greyHeart || !ready(ART.heart)) return greyHeart;
+  const c = document.createElement("canvas");
+  c.width = ART.heart.naturalWidth; c.height = ART.heart.naturalHeight;
+  const g = c.getContext("2d");
+  g.drawImage(ART.heart, 0, 0);
+  g.globalCompositeOperation = "source-in"; g.fillStyle = "#999"; g.fillRect(0, 0, c.width, c.height);
+  return greyHeart = c;
+}
+// front: the half of the orbit that passes in front of her
+function drawSouls(front) {
+  if (!soulFx.on) return;
+  const now = performance.now(), heart = getGreyHeart();
+  const pull = B.st === "absorb" ? ease(Math.min(1, B.tm / ABSORB_MS)) : 0;
+  for (let i = 0; i < SOUL_COUNT; i++) {
+    const a = now / 700 + i * Math.PI * 2 / SOUL_COUNT + pull * 6;
+    if ((Math.sin(a) >= 0) !== front) continue;
+    const x = VIEW_W / 2 + Math.cos(a) * 240 * (1 - pull), y = 190 + Math.sin(a) * 90 * (1 - pull);
+    const size = 1 - pull * 0.6;
+    ctx.globalAlpha = Math.min(1, (now - soulFx.t0) / 800);
+    if (heart) ctx.drawImage(heart, x - 18 * size, y - 20 * size, 36 * size, 40 * size);
+    else { ctx.fillStyle = "#999"; ctx.fillRect(x - 12 * size, y - 12 * size, 24 * size, 24 * size); }
+  }
+  ctx.globalAlpha = 1;
+}
 
 // optional art from Olivarune: tries next to index.html, then in image/. Plain shapes are drawn if it's missing.
 function loadOptional(name) {
@@ -880,6 +947,7 @@ function loadOptional(name) {
   return img;
 }
 const tonyImg = loadOptional("tony.png"); // a grey box is drawn until this file exists
+const lillyImg = loadOptional("lilly.png"); // a purple box is drawn until this file exists
 const ART = {
   fight: loadOptional("fight.avif"), heal: loadOptional("heal.avif"),
   heart: loadOptional("heart.avif"), rock: loadOptional("rock.avif"),
@@ -900,7 +968,8 @@ function startBattle(id) {
   Object.assign(B, { stage: null, green: false, knifeTurn: 0, knives: [], shield: "up", hurt: -1e9, def, id, st: "menu", tm: 0, sel: 0, php: PMAX, ehp: def.hp, shown: def.hp, gab: 5, round: 0,
                      bl: [], sp: 0, inv: 0, note: "", taunt: "", hadBeer: !!state.hasBeer });
   for (const k in keys) keys[k] = false;
-  if (def.opening) startDialog(def.opening, null, def.attacks ? enemyTurn : null, def.name);
+  if (def.start) def.start();
+  else if (def.opening) startDialog(def.opening, null, def.attacks ? enemyTurn : null, def.name);
   else if (def.attacks && !def.youFirst) enemyTurn();
 }
 function setBattle(st) { B.st = st; B.tm = 0; B.sel = 0; }
@@ -1169,6 +1238,7 @@ function updateBattle(seconds) {
   updateLastStand();
   if (dialog.open) return;
   B.shown = Math.max(B.ehp, B.shown - B.def.hp * seconds * 1.5); // their HP bar drains
+  if (B.st === "absorb" && B.tm > ABSORB_MS) return lillyPowersUp();
   if (B.st === "talk") { if (B.tm > Math.max(1800, B.taunt.length * 30 + 900)) { if (B.green) startKnives(); setBattle("dodge"); } }
   else if (B.st === "dodge" && B.green) updateShield();
   else if (B.st === "dodge") {
@@ -1287,7 +1357,9 @@ function drawPieces(img, nw, nh, x, y, w, h) {
 function drawBattle() {
   const { AX, AY, AW, AH } = BT, def = B.def;
   ctx.setTransform(viewK, 0, 0, viewK, 0, 0);
+  drawSouls(false);
   drawEnemy();
+  drawSouls(true);
   ctx.setTransform(viewK * BT.scale, 0, 0, viewK * BT.scale, viewK * BT.x, viewK * BT.y);
   const label = (t, x, y, color, size, align) => {
     ctx.fillStyle = color || "#fff"; ctx.font = "bold " + (size || 14) + "px GameFont, monospace";
@@ -1312,7 +1384,8 @@ function drawBattle() {
   else if (B.st === "talk" || B.st === "dodge") {
     ctx.save(); ctx.beginPath(); ctx.rect(AX, AY, AW, AH); ctx.clip();
     for (const b of B.bl) {
-      if (ready(ART.rock)) ctx.drawImage(ART.rock, Math.round(b.x - 9), Math.round(b.y - 10), 18, 20);
+      const shot = def.souls ? getGreyHeart() : ready(ART.rock) ? ART.rock : null;
+      if (shot) ctx.drawImage(shot, Math.round(b.x - 9), Math.round(b.y - 10), 18, 20);
       else { ctx.fillStyle = "#bbb"; ctx.beginPath(); ctx.arc(b.x, b.y, 6, 0, Math.PI * 2); ctx.fill(); }
     }
     ctx.restore();
@@ -1681,7 +1754,16 @@ function debugRedRoute() {
   startEvilBar();
 }
 
+// DEBUG: press 4 to jump to right after Jace dies. Delete this and its line below before release.
+function debugAfterJace() {
+  debugRedRoute(); // clears whatever is going on and sets up the red route
+  dialog.open = false; dialog.queue = []; dialog.onEnd = null;
+  FRANK.gone = true;
+  changeScene(startLillyScene);
+}
+
 addEventListener("keydown", e => {
+  if (e.key === "4" && !e.repeat && !(dialog.open && dialog.mode === "input")) { debugAfterJace(); return; }
   if (e.key === "3" && !e.repeat && !(dialog.open && dialog.mode === "input")) { debugRedRoute(); return; }
   if (e.key === "2" && !e.repeat && !(dialog.open && dialog.mode === "input")) { debugDayTwo(); return; }
   if (phase === "menu") { menuKey(e); return; }
@@ -2126,6 +2208,11 @@ function draw() {
     drawBattle(); ctx.setTransform(viewK, 0, 0, viewK, 0, 0); drawFlash(); drawMissing();
     if (dialog.open && ready(boxImg)) drawDialog();
     drawWhite(); drawFade(); return;
+  }
+  if (scene === "after") { // black screen while Lilly stops you at the door
+    ctx.setTransform(viewK, 0, 0, viewK, 0, 0); drawMissing();
+    if (dialog.open && ready(boxImg)) drawDialog();
+    drawFade(); return;
   }
   if (scene === "bedroom" || scene === "laugh") {
     drawNight(); ctx.setTransform(viewK, 0, 0, viewK, 0, 0); drawMissing();
