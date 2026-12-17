@@ -177,6 +177,7 @@ function bandLines() {
 const SPEAK_NPCS = [
   { id: "bartender",   x: 157, y: 104, range: 24, px: 163, top: 40,
     talk: () => state.ordered ? startDialog(SPEAK_LINES.bartenderDone) : startDialog(SPEAK_LINES.bartender, null, null, "Lilly") },
+  { id: "lillyDoor",   x: 30,  y: 150, range: 28, px: 30,  top: 118, talk: () => startLillyBlock(false) },
   { id: "greenShirt",  x: 131, y: 93,  range: 30, px: 131, top: 75  },
   { id: "silhouette",  x: 183, y: 97,  range: 30, px: 183, top: 80  },
   { id: "greyHair",    x: 234, y: 95,  range: 30, px: 234, top: 76  },
@@ -461,6 +462,30 @@ function loadSound(name) {
   } catch (e) { return null; }
 }
 const riserSound = loadSound("riser.wav");
+// your attack: slash.gif plays over the enemy with slash.mp3, and the hit lands when it ends
+const slashSound = loadSound("slash.mp3");
+const SLASH_FILES = ["slash.gif", "image/slash.gif", "Slash.gif"];
+let slashMs = 700, slashTry = 0;       // the visible slash is frames 1-20 (700ms); the other 21 frames are blank. Shortened if the gif can't be found
+const slashBox = document.createElement("div"); // clips the gif to the enemy, so it never shows anywhere else
+slashBox.style.cssText = "position:fixed;display:none;overflow:hidden;pointer-events:none;mix-blend-mode:screen;z-index:5"; // screen = the gif's black disappears
+const slashImg = document.createElement("img");
+slashImg.style.cssText = "position:absolute;max-width:none";
+slashBox.appendChild(slashImg);
+slashImg.onerror = () => { if (++slashTry < SLASH_FILES.length) slashImg.src = SLASH_FILES[slashTry] + "?" + performance.now(); else slashMs = 400; };
+document.body.appendChild(slashBox);
+function playSlash() {
+  const r = canvas.getBoundingClientRect(), k = r.width / VIEW_W;
+  const img = B.def.img(), has = ready(img), crop = has && B.def.crop;   // same size maths as drawEnemy
+  const nw = crop ? crop.w : has ? img.naturalWidth : 20, nh = crop ? crop.h : has ? img.naturalHeight : 36;
+  const eh = 345, ew = nw * eh / nh, ex = VIEW_W / 2 - ew / 2, ey = 12;  // the enemy's box
+  const s = 0.6 * eh / 293;                                              // the whole animation covers 82x293px of the gif; make that 60% of the enemy so all of it fits
+  Object.assign(slashBox.style, { left: r.left + ex * k + "px", top: r.top + ey * k + "px", width: ew * k + "px", height: eh * k + "px", display: "block" });
+  Object.assign(slashImg.style, { width: 640 * s * k + "px", height: 358 * s * k + "px",   // the animation's middle is at (335, 201) in the gif: put that on the enemy's middle
+    left: (ew / 2 - 335 * s) * k + "px", top: (eh / 2 - 201.5 * s) * k + "px" });
+  slashTry = 0; slashImg.src = SLASH_FILES[0] + "?" + performance.now(); // new url each time so it starts from frame 1
+  playSound(slashSound, VOL.sfx);
+}
+function hideSlash() { slashBox.style.display = "none"; slashImg.removeAttribute("src"); }
 function playSound(a, volume) {
   if (!a) return;
   try { a.volume = volume; a.currentTime = 0; const p = a.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
@@ -596,6 +621,7 @@ const KNIFE_STOP = { x: 50, y: 70 };
 const DOORWAY = { x: 30, y: 56 };
 
 function startRaidDay() {
+  state.lillyAfter = false;
   doorLaugh = 0; riot.on = false;
   scene = "bar";
   state.mission = "raid";
@@ -817,6 +843,7 @@ function drawCops() { // blue placeholders; x, y are the feet
 }
 
 function startEvilBar() {
+  state.lillyAfter = false;
   scene = "speakeasy";
   setCreature("none");
   state.beerOnCounter = false;
@@ -870,9 +897,13 @@ const BATTLES = {
     win: () => { changeScene(startLillyScene, 1400); },
   },
   lilly: {
-    name: "Lilly", img: () => lillyImg, color: "#8e44ad", hp: 400, attacks: true, youFirst: true,
+    name: "Lilly", img: () => lillyImg, crop: { x: 0, y: 0, w: 23, h: 40 }, color: "#8e44ad", hp: 400, attacks: true,
+    volley: 10,                    // she throws this many attacks before you get a turn
+    damage: 9999,                  // and then your first hit kills her
     souls: true, patterns: [1, 4, 6, 3, 5, 2, 0],   // her attacks are grey soul hearts
     start: () => startLillyIntro(),
+    dying: [ { say: "What the fuck? How? This is bullshit." } ],
+    after: [ narrate("* Lilly fucking dies.") ],
     win: () => { changeScene(() => { scene = "end"; }, 1400); },
   },
 };
@@ -882,18 +913,36 @@ const SOUL_COUNT = 8;      // Frank, six officers, Jace
 const ABSORB_MS = 2200;
 const soulFx = { on: false, t0: 0 };
 let lillySeen = false;     // the intro only plays once, not on every retry
-function startLillyScene() {
-  riot.on = false; scene = "after"; lillySeen = false;
+function startLillyScene() { // the real bar, you can walk around; Lilly stops you at the door or when you talk to her
+  Object.assign(riot, { on: false, havoc: false, cops: [], ending: false });
+  scene = "speakeasy"; lillySeen = false;
+  state.lillyAfter = true; state.lillyStarted = false;
   stopMusic(); stopSong(REFUSE); stopSong(JUSTICE);
+  FRANK.gone = true; FRANK.askedBooze = true;
+  player.x = 160 - player.w / 2; player.y = 135 - player.h;
   startDialog([
     narrate("* You have defeated Jace."),
-    narrate("* Everyone is gone. You walk over to the bar door, but Lilly blocks your way…"),
+    narrate("* Everyone is gone. The bar is silent."),
+  ]);
+}
+function startLillyBlock(fromDoor) {
+  if (state.lillyStarted) return;
+  state.lillyStarted = true;
+  startDialog([
+    narrate(fromDoor ? "* You walk over to the bar door, but Lilly blocks your way…" : "* You walk up to Lilly. She doesn’t look happy…"),
     { say: "You… you have ruined my business! My hopes and dreams, reduced to ashes alongside my friends!" },
-  ], null, () => changeScene(() => startBattle("lilly"), 700), "Lilly");
+  ], null, () => changeScene(() => { state.lillyAfter = false; startBattle("lilly"); }, 700), "Lilly");
+}
+// lilly.png is 51x40: front-facing figure on the left (used here and in the fight), back view on the right
+const LILLY_DOOR = { x: 19, y: 118 };                      // top-left of her sprite, in front of the bar door
+const LILLY_BLOCK = { x: 22, y: 150, w: 16, h: 8 };        // she is solid, so you can't squeeze past
+function drawLillyDoor() {
+  if (ready(lillyImg)) ctx.drawImage(lillyImg, 0, 0, 23, 40, LILLY_DOOR.x, LILLY_DOOR.y, 23, 40);
+  else { ctx.fillStyle = "#8e44ad"; ctx.fillRect(LILLY_DOOR.x, LILLY_DOOR.y, 23, 40); }
 }
 function startLillyIntro() {
   soulFx.on = false;
-  if (lillySeen) return;
+  if (lillySeen) { enemyTurn(); return; }
   startDialog([
     narrate("* You enter battle."),
     { say: "I call upon you wayward souls! LEND ME YOUR POWER!" },
@@ -908,7 +957,7 @@ function lillyPowersUp() {
   startDialog([
     narrate("* She absorbs them. In a flash of light her power has increased exponentially. She looks at you."),
     { say: "With our powers combined you will soon fall! Stand ready!" },
-  ], null, () => setBattle("menu"), "Lilly");
+  ], null, enemyTurn, "Lilly");
 }
 // the player's heart, recoloured grey
 let greyHeart = null;
@@ -946,8 +995,8 @@ function loadOptional(name) {
   img.src = name;
   return img;
 }
-const tonyImg = loadOptional("tony.png"); // a grey box is drawn until this file exists
-const lillyImg = loadOptional("lilly.png"); // a purple box is drawn until this file exists
+const tonyImg = loadOptional("bar_3_2_1_1.png"); // already cropped to just above his waist
+const lillyImg = loadOptional("lilly.png");
 const ART = {
   fight: loadOptional("fight.avif"), heal: loadOptional("heal.avif"),
   heart: loadOptional("heart.avif"), rock: loadOptional("rock.avif"),
@@ -966,7 +1015,7 @@ function startBattle(id) {
   scene = "battle";
   Object.assign(body, { crumble: 0, legs: 0, torso: 0, dust: 0, gone: false });
   Object.assign(B, { stage: null, green: false, knifeTurn: 0, knives: [], shield: "up", hurt: -1e9, def, id, st: "menu", tm: 0, sel: 0, php: PMAX, ehp: def.hp, shown: def.hp, gab: 5, round: 0,
-                     bl: [], sp: 0, inv: 0, note: "", taunt: "", hadBeer: !!state.hasBeer });
+                     bl: [], sp: 0, inv: 0, note: "", taunt: "", volley: 0, hadBeer: !!state.hasBeer });
   for (const k in keys) keys[k] = false;
   if (def.start) def.start();
   else if (def.opening) startDialog(def.opening, null, def.attacks ? enemyTurn : null, def.name);
@@ -1028,6 +1077,11 @@ function pressButton(i) {
 function strike() {
   if (B.st !== "bar") return;
   B.dmg = B.stage === "strike" ? LAST.LAST_HIT : B.def.damage || Math.round(12 + 38 * (1 - Math.abs(B.mk - 0.5) * 2));
+  playSlash();
+  setBattle("slash");
+}
+function slashLands() { // the gif is over: damage lands and the enemy shakes
+  hideSlash();
   B.ehp = Math.max(0, B.ehp - B.dmg);
   playClick();
   if (B.def.blockedBy) jaceBlocks(); else setBattle("hit");
@@ -1267,9 +1321,10 @@ function updateBattle(seconds) {
     if (B.php <= 0) loseBattle();
     else if (B.stage === "fading") { if (B.tm > LAST.ATTACK_MS && !B.bl.length) { B.bl = []; jaceSays("I WILL STRIKE YOU DOWN!", () => lastAttack("one")); } }
     else if (B.stage === "one") { if (B.thrown && !B.bl.length) setBattle("whole"); }
-    else if (B.def.rocks ? B.thrown >= B.def.rocks && !B.bl.length : B.tm > (B.def.weak ? 3500 : 7000)) { B.bl = []; setBattle("menu"); }
+    else if (B.def.rocks ? B.thrown >= B.def.rocks && !B.bl.length : B.tm > (B.def.weak ? 3500 : 7000)) { B.bl = []; if (B.def.volley && ++B.volley < B.def.volley) { B.round++; enemyTurn(); } else setBattle("menu"); }
   }
   else if (B.st === "bar") B.mk = (Math.sin(B.tm / 250 - Math.PI / 2) + 1) / 2;
+  else if (B.st === "slash") { if (B.tm > slashMs) slashLands(); }
   else if (B.st === "hit" && B.tm > 900) {
     if (B.ehp <= 0) B.green = false; // the last stand lets you move again
     if (B.stage === "strike") setBattle("legs");
@@ -1297,7 +1352,8 @@ function drawEnemy() {
   const crop = has && B.def.crop;
   const nw = crop ? crop.w : has ? img.naturalWidth : 20, nh = crop ? crop.h : has ? img.naturalHeight : 36;
   const k = 345 / nh, w = nw * k, h = nh * k;
-  const shake = B.st === "hit" ? Math.sin(B.tm / 25) * 14 * Math.max(0, 1 - B.tm / 900) : 0;
+  const st = B.st === "hit" ? B.tm : B.st === "blocked" ? B.tm - 900 : -1;  // Jace shakes when he takes the blow meant for Tony (when the -9999 appears)
+  const shake = st >= 0 ? Math.sin(st / 25) * 14 * Math.max(0, 1 - st / 900) : 0;
   const x = VIEW_W / 2 - w / 2 + shake, y = 12;
   const loose = B.st === "scatter" || body.crumble > 0 || body.legs > 0 || body.torso > 0 || body.dust > 0;
   if (has && (B.st === "dust" ? B.def.crumbles : loose)) {
@@ -1636,6 +1692,7 @@ function speakTarget() {
   let best = null, bestD = Infinity;
   const c = playerCenter();
   for (const n of SPEAK_NPCS) {
+    if (state.lillyAfter ? n.id !== "lillyDoor" : n.id === "lillyDoor") continue; // after Jace only Lilly is left
     let d;
     if (n.zone) d = (c.x >= n.zone.x && c.x <= n.zone.x + n.zone.w && c.y >= n.zone.y && c.y <= n.zone.y + n.zone.h) ? 0 : Infinity;
     else { d = distTo(n.x, n.y); if (d > n.range) d = Infinity; }
@@ -1927,7 +1984,7 @@ canvas.addEventListener("click", e => {
   menuActivate();
 });
 
-function currentSolids() { return scene === "speakeasy" ? SPEAK_SOLIDS : SOLIDS; }
+function currentSolids() { return scene === "speakeasy" ? (state.lillyAfter ? [...SPEAK_SOLIDS, LILLY_BLOCK] : SPEAK_SOLIDS) : SOLIDS; }
 function hits(r) {
   return currentSolids().some(s => r.x < s.x + s.w && r.x + r.w > s.x && r.y < s.y + s.h && r.y + r.h > s.y);
 }
@@ -1946,6 +2003,7 @@ function update(dt) {
   updateDoorLaugh();
   updateRiot(dt);
   updateWhite();
+  if (scene !== "battle" && slashBox.style.display !== "none") hideSlash(); // never leave it stuck on screen
   if (scene === "battle") { updateBattle(dt); return; }
   if (dialog.open || cutscene() || fade.active || peek.state !== "none") return;
   if (scene !== "bar" && scene !== "speakeasy") return;
@@ -1975,7 +2033,8 @@ function update(dt) {
   if (!hits(feetRect(player.x, player.y + dy))) player.y += dy;
 
   if (scene === "bar" && state.mission === "open" && overlaps(feetRect(player.x, player.y), DOOR_EXIT)) enterSpeakeasy();
-  if (scene === "speakeasy" && state.ordered && overlaps(feetRect(player.x, player.y), SPEAK_EXIT)) leaveSpeakeasy();
+  if (scene === "speakeasy" && state.lillyAfter) { const f = feetRect(player.x, player.y); if (overlaps({ x: f.x - 3, y: f.y - 3, w: f.w + 6, h: f.h + 6 }, LILLY_BLOCK)) startLillyBlock(true); }
+  else if (scene === "speakeasy" && state.ordered && overlaps(feetRect(player.x, player.y), SPEAK_EXIT)) leaveSpeakeasy();
 }
 
 function drawTextBox(b) {
@@ -2025,14 +2084,17 @@ function drawTeal(layer) {
 function drawSpeakeasy() {
   speakImages.forEach((base, i) => {
     if (i === 3 && state.mission === "raid") return; // no bar_4 on day two
+    if (state.lillyAfter && (i === 1 || i === 2 || i === 4)) return; // bar_2, bar_3, bar_5: everyone is gone
     const s = shockImages[i], img = riot.on && s && ready(s) ? s : base;
     if (ready(img)) ctx.drawImage(img, 0, 0);
   });
   if (SPEAK_DOOR_GAP) { ctx.fillStyle = SPEAK_DOOR_GAP.color; ctx.fillRect(SPEAK_DOOR_GAP.x, SPEAK_DOOR_GAP.y, SPEAK_DOOR_GAP.w, SPEAK_DOOR_GAP.h); }
-  const [a, b] = bandFrames;
-  let f = !riot.on && Math.floor(performance.now() / BAND_MS) % 2 ? b : a;
-  if (!ready(f)) f = ready(a) ? a : b;
-  if (ready(f)) ctx.drawImage(f, 0, 0);
+  if (!state.lillyAfter) { // no band once everyone is gone
+    const [a, b] = bandFrames;
+    let f = !riot.on && Math.floor(performance.now() / BAND_MS) % 2 ? b : a;
+    if (!ready(f)) f = ready(a) ? a : b;
+    if (ready(f)) ctx.drawImage(f, 0, 0);
+  }
   if (state.beerOnCounter && ready(beerImg)) ctx.drawImage(beerImg, BEER_POS.x, BEER_POS.y);
   drawWindowEyes();
 }
@@ -2209,11 +2271,6 @@ function draw() {
     if (dialog.open && ready(boxImg)) drawDialog();
     drawWhite(); drawFade(); return;
   }
-  if (scene === "after") { // black screen while Lilly stops you at the door
-    ctx.setTransform(viewK, 0, 0, viewK, 0, 0); drawMissing();
-    if (dialog.open && ready(boxImg)) drawDialog();
-    drawFade(); return;
-  }
   if (scene === "bedroom" || scene === "laugh") {
     drawNight(); ctx.setTransform(viewK, 0, 0, viewK, 0, 0); drawMissing();
     if (dialog.open && ready(boxImg)) drawDialog();
@@ -2242,6 +2299,7 @@ function draw() {
   else if (FRANK.footY <= playerFoot) { drawFrank(); drawPlayer(); } else { drawPlayer(); drawFrank(); }
 
   if (riot.on && scene === "speakeasy") { drawCops(); drawPlayer(); }
+  if (scene === "speakeasy" && state.lillyAfter) drawLillyDoor(); // she is always in front of you
 
   if (showHitboxes) {
     ctx.fillStyle = "rgba(255,0,0,0.35)";
