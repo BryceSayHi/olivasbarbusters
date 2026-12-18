@@ -907,9 +907,8 @@ const BATTLES = {
   },
   lilly: {
     name: "Lilly", img: () => lillyImg, crop: { x: 0, y: 0, w: 23, h: 40 }, color: "#8e44ad", hp: 400, attacks: true,
-    volley: 10,                    // she throws this many attacks before you get a turn
+    cycles: 10,                    // she runs this many attacks (wall / slice / shoot) before you get a turn
     damage: 9999,                  // and then your first hit kills her
-    souls: true, patterns: [1, 4, 6, 3, 5, 2, 0],   // her attacks are grey soul hearts
     start: () => startLillyIntro(),
     dying: [ { say: "What the fuck? How? This is bullshit." } ],
     after: [ narrate("* Lilly fucking dies.") ],
@@ -968,6 +967,95 @@ function lillyPowersUp() {
     { say: "With our powers combined you will soon fall! Stand ready!" },
   ], null, enemyTurn, "Lilly");
 }
+// ---- Lilly's attacks, taken from the Lilly boss in olivarune.html (same box, same numbers) ----
+// wall = spikes fill one side of the box, slice = one big spike crosses the middle, shoot = big white circle in the centre
+const LC = { FRAME: 220, GAP: 450, DMG: { wall: 40, slice: 50, shoot: 45 }, WALL_MS: 900, WALL_EXT: 650, SHOOT_MS: 650,
+  SLICE_V: 0.6, BIG_W: 30, SP_W: 15, WALL_D: 0.64, R: 44, ALPHA: 0.18 };
+// "wind" = how many animation frames the move takes before the hazard appears (this is where Lilly's attack sprites will go)
+const LILLY_ATKS = {
+  wall: ["T", "R", "L", "B"].map(side => ({ k: "wall", side, wind: 2 })),
+  slice: ["down", "up", "left", "right"].map(mv => ({ k: "slice", mv, wind: 3 })),
+  shoot: [{ k: "shoot", wind: 2 }],
+};
+function lillySpikeLen() { return ready(spikeImg) ? Math.max(LC.BIG_W, LC.BIG_W * spikeImg.naturalHeight / spikeImg.naturalWidth) : 90; }
+function lillyQueue() { // random mix, never the same move twice in a row
+  const q = [], types = ["wall", "slice", "shoot"]; let prev = null;
+  for (let i = 0; i < B.def.cycles; i++) {
+    let a;
+    do { const t = LILLY_ATKS[types[Math.floor(Math.random() * 3)]]; a = t[Math.floor(Math.random() * t.length)]; } while (a === prev);
+    prev = a; q.push({ ...a, p: 0, t: 0, L: lillySpikeLen() });
+  }
+  return q;
+}
+function lillyWall(a, full) { // the wall grows out from its edge; WALL_D > .5 so the middle is never safe
+  const { AX, AY, AW, AH } = BT, f = full ? 1 : Math.min(1, a.t / LC.WALL_EXT), v = Math.round(AH * LC.WALL_D * f), h = Math.round(AW * LC.WALL_D * f);
+  return { T: [AX, AY, AW, v], B: [AX, AY + AH - v, AW, v], L: [AX, AY, h, AH], R: [AX + AW - h, AY, h, AH] }[a.side];
+}
+function lillySlice(a) {
+  const { AX, AY, AW, AH } = BT, cx = AX + AW / 2, cy = AY + AH / 2;
+  const hz = a.mv === "left" || a.mv === "right", s = Math.min(a.t * LC.SLICE_V, (hz ? AW : AH) + a.L), sw = LC.BIG_W * 0.8, L = a.L;
+  if (a.mv === "down") return [cx - sw / 2, AY + s - L, sw, L];
+  if (a.mv === "up") return [cx - sw / 2, AY + AH - s, sw, L];
+  if (a.mv === "right") return [AX + s - L, cy - sw / 2, L, sw];
+  return [AX + AW - s, cy - sw / 2, L, sw];
+}
+function lillyDur(a) {
+  return a.k === "wall" ? LC.WALL_MS : a.k === "shoot" ? LC.SHOOT_MS : (((a.mv === "left" || a.mv === "right") ? BT.AW : BT.AH) + a.L) / LC.SLICE_V;
+}
+function lillyHit(a) {
+  const h = 7, cx = BT.AX + BT.AW / 2, cy = BT.AY + BT.AH / 2;
+  if (a.k === "shoot") { const r = LC.R * Math.min(1, a.t / 90); return (B.hx - cx) ** 2 + (B.hy - cy) ** 2 < (r + h - 2) ** 2; }
+  if (a.k === "wall" && a.t > LC.WALL_MS - 100) return false;
+  const q = a.k === "wall" ? lillyWall(a) : lillySlice(a);
+  return B.hx + h > q[0] && B.hx - h < q[0] + q[2] && B.hy + h > q[1] && B.hy - h < q[1] + q[3];
+}
+function lillyStep(dt) { // wind-up, then the hazard, then a short gap, then the next move
+  if (!B.ca) { if (!B.cq.length) { B.lillyDone = true; return; } B.ca = B.cq.shift(); }
+  const a = B.ca; a.t += dt;
+  if (a.p === 0) { if (a.t >= a.wind * LC.FRAME) { a.p = 1; a.t = 0; } }
+  else if (a.p === 1) {
+    if (B.inv <= 0 && lillyHit(a)) { B.php -= LC.DMG[a.k]; B.inv = 900; }
+    if (a.t >= lillyDur(a)) { a.p = 2; a.t = 0; }
+  } else if (a.t >= LC.GAP) B.ca = null;
+}
+function lillySpike(x, y, w, h, rot) { // the spike sprite points UP
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+  if (ready(spikeImg)) ctx.drawImage(spikeImg, -w / 2, -h / 2, w, h);
+  else { ctx.fillStyle = "#ccc"; ctx.beginPath(); ctx.moveTo(0, -h / 2); ctx.lineTo(w / 2, h / 2); ctx.lineTo(-w / 2, h / 2); ctx.fill(); }
+  ctx.restore();
+}
+function lillyCircle(r) { // big white circle in blocky pixels
+  const c = 4, cx = BT.AX + BT.AW / 2, cy = BT.AY + BT.AH / 2;
+  ctx.fillStyle = "#fff";
+  for (let y = -r; y < r; y += c) {
+    const yy = Math.abs(y + c / 2), w = Math.sqrt(Math.max(0, r * r - yy * yy)), x0 = Math.round((cx - w) / c) * c, x1 = Math.round((cx + w) / c) * c;
+    ctx.fillRect(x0, Math.round((cy + y) / c) * c, x1 - x0, c);
+  }
+}
+function drawLillyAtk(a) {
+  const { AX, AY, AW, AH } = BT, cx = AX + AW / 2, cy = AY + AH / 2, dur = lillyDur(a);
+  ctx.save();
+  if (a.p === 0) { // placeholder warning while she winds up; delete this when her own attack sprites do the warning
+    ctx.fillStyle = "rgba(255,80,80," + LC.ALPHA + ")";
+    if (a.k === "wall") { const q = lillyWall(a, true); ctx.fillRect(q[0], q[1], q[2], q[3]); }
+    else if (a.k === "slice") { const sw = LC.BIG_W * 0.8, v = a.mv === "down" || a.mv === "up"; ctx.fillRect(v ? cx - sw / 2 : AX, v ? AY : cy - sw / 2, v ? sw : AW, v ? AH : sw); }
+    else { ctx.beginPath(); ctx.arc(cx, cy, LC.R, 0, Math.PI * 2); ctx.fill(); }
+  } else if (a.p === 1) {
+    if (a.k === "shoot") { let r = LC.R * Math.min(1, a.t / 90); if (a.t > dur - 80) r *= Math.max(0, (dur - a.t) / 80); lillyCircle(Math.round(r)); }
+    else if (a.k === "wall") {
+      ctx.globalAlpha = Math.min(1, (dur - a.t) / 100);
+      const q = lillyWall(a), rot = { T: Math.PI, B: 0, L: Math.PI / 2, R: -Math.PI / 2 }[a.side];
+      const hz = a.side === "L" || a.side === "R", n = Math.ceil((hz ? AH : AW) / LC.SP_W); // one row of spikes along the edge, tips pointing inward
+      const F = lillyWall(a, true), Lf = hz ? F[2] : F[3];
+      const c = a.side === "T" ? q[1] + q[3] - Lf / 2 : a.side === "B" ? q[1] + Lf / 2 : a.side === "L" ? q[0] + q[2] - Lf / 2 : q[0] + Lf / 2;
+      for (let i = 0; i < n; i++) { const o = (i + 0.5) * LC.SP_W; lillySpike(hz ? c : AX + o, hz ? AY + o : c, LC.SP_W, Lf, rot); }
+    } else {
+      const q = lillySlice(a), rot = { down: Math.PI, up: 0, right: Math.PI / 2, left: -Math.PI / 2 }[a.mv];
+      lillySpike(q[0] + q[2] / 2, q[1] + q[3] / 2, LC.BIG_W, a.L, rot);
+    }
+  }
+  ctx.restore();
+}
 // the player's heart, recoloured grey
 let greyHeart = null;
 function getGreyHeart() {
@@ -1006,6 +1094,7 @@ function loadOptional(name) {
 }
 const tonyImg = loadOptional("bar_3_2_1_1.png"); // already cropped to just above his waist
 const lillyImg = loadOptional("lilly.png");
+const spikeImg = load(["spike.avif", "image/spike.avif", "spike.png", "image/spike.png", "data:image/webp;base64,UklGRnIAAABXRUJQVlA4IGYAAACwAwCdASoFAB4APlEUkkcjkRCMADgFBLSAAdS7+Nw5Eh5aEE0ugAD+9f5zXajs7uQQ/AzyoP/kp/+aL2F//39CX/+RcNH1U+IRq7K8J7T4Ef/Jwv/9fbFHAvoM4PkU2bjz6AAAAAA="]); // your spike.avif if it is next to index.html, otherwise this built-in copy; points UP
 const ART = {
   fight: loadOptional("fight.avif"), heal: loadOptional("heal.avif"),
   heart: loadOptional("heart.avif"), rock: loadOptional("rock.avif"),
@@ -1035,6 +1124,7 @@ function enemyTurn() {
   const list = B.def.taunts || ["..."];
   B.taunt = list[Math.floor(Math.random() * list.length)];
   B.bl = []; B.sp = 0; B.thrown = 0; B.hx = BT.AX + BT.AW / 2; B.hy = BT.AY + BT.AH / 2;
+  if (B.def.cycles) { B.cq = lillyQueue(); B.ca = null; B.lillyDone = false; }
   setBattle("talk");
 }
 function afterYourTurn() {
@@ -1312,7 +1402,7 @@ function updateBattle(seconds) {
     if (keys.arrowdown || keys.s) B.hy += v;
     B.hx = Math.max(AX + 6, Math.min(AX + AW - 6, B.hx));
     B.hy = Math.max(AY + 6, Math.min(AY + AH - 6, B.hy));
-    if (B.stage) spawnLastRocks(dt); else if (B.def.rocks) throwRocks(dt); else spawnRocks(B.def.weak ? dt * 0.35 : dt);
+    if (B.stage) spawnLastRocks(dt); else if (B.def.cycles) lillyStep(dt); else if (B.def.rocks) throwRocks(dt); else spawnRocks(B.def.weak ? dt * 0.35 : dt);
     B.inv -= dt;
     for (const b of B.bl) {
       b.x += b.vx * dt / 16; b.y += b.vy * dt / 16;
@@ -1330,6 +1420,7 @@ function updateBattle(seconds) {
     if (B.php <= 0) loseBattle();
     else if (B.stage === "fading") { if (B.tm > LAST.ATTACK_MS && !B.bl.length) { B.bl = []; jaceSays("I WILL STRIKE YOU DOWN!", () => lastAttack("one")); } }
     else if (B.stage === "one") { if (B.thrown && !B.bl.length) setBattle("whole"); }
+    else if (B.def.cycles) { if (B.lillyDone) { B.ca = null; setBattle("menu"); } }
     else if (B.def.rocks ? B.thrown >= B.def.rocks && !B.bl.length : B.tm > (B.def.weak ? 3500 : 7000)) { B.bl = []; if (B.def.volley && ++B.volley < B.def.volley) { B.round++; enemyTurn(); } else setBattle("menu"); }
   }
   else if (B.st === "bar") B.mk = (Math.sin(B.tm / 250 - Math.PI / 2) + 1) / 2;
@@ -1453,6 +1544,7 @@ function drawBattle() {
       if (shot) ctx.drawImage(shot, Math.round(b.x - 9), Math.round(b.y - 10), 18, 20);
       else { ctx.fillStyle = "#bbb"; ctx.beginPath(); ctx.arc(b.x, b.y, 6, 0, Math.PI * 2); ctx.fill(); }
     }
+    if (B.ca) drawLillyAtk(B.ca);
     ctx.restore();
     if (!(B.st === "dodge" && B.inv > 0 && Math.floor(B.tm / 80) % 2)) {
       if (ready(ART.heart)) ctx.drawImage(ART.heart, Math.round(B.hx - 9), Math.round(B.hy - 10), 18, 20);
