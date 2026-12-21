@@ -486,11 +486,12 @@ slashImg.style.cssText = "position:absolute;max-width:none";
 slashBox.appendChild(slashImg);
 slashImg.onerror = () => { if (++slashTry < SLASH_FILES.length) slashImg.src = SLASH_FILES[slashTry] + "?" + performance.now(); else slashMs = 400; };
 document.body.appendChild(slashBox);
-function playSlash() {
+function playSlash(box) {   // box = { x, y, w, h } in screen units: slash something that isn't the enemy (the creature, or you)
   const r = canvas.getBoundingClientRect(), k = r.width / VIEW_W;
-  const spr = B.def.sprite ? B.def.sprite() : null, img = spr ? spr.img : B.def.img(), has = ready(img), crop = has && (spr ? spr.crop : B.def.crop);   // same size maths as drawEnemy
+  const spr = !box && B.def.sprite ? B.def.sprite() : null, img = box ? null : spr ? spr.img : B.def.img(), has = !!img && ready(img), crop = has && (spr ? spr.crop : box ? null : B.def.crop);   // same size maths as drawEnemy
   const nw = crop ? crop.w : has ? img.naturalWidth : 20, nh = crop ? crop.h : has ? img.naturalHeight : 36;
-  const eh = 345, ew = nw * eh / nh, ex = VIEW_W / 2 - ew / 2 + (spr ? spr.dx * eh / nh + (spr.ox || 0) : 0), ey = 12 + (spr && spr.oy || 0);  // the enemy's box
+  let eh = 345, ew = nw * eh / nh, ex = VIEW_W / 2 - ew / 2 + (spr ? spr.dx * eh / nh + (spr.ox || 0) : 0), ey = 12 + (spr && spr.oy || 0);  // the enemy's box
+  if (box) { ex = box.x; ey = box.y; ew = box.w; eh = box.h; }
   const s = 0.6 * eh / 293;                                              // the whole animation covers 82x293px of the gif; make that 60% of the enemy so all of it fits
   Object.assign(slashBox.style, { left: r.left + ex * k + "px", top: r.top + ey * k + "px", width: ew * k + "px", height: eh * k + "px", display: "block" });
   Object.assign(slashImg.style, { width: 640 * s * k + "px", height: 358 * s * k + "px",   // the animation's middle is at (335, 201) in the gif: put that on the enemy's middle
@@ -774,6 +775,11 @@ const knifeImg = load("knife.png");
 const lurkerImg = load("sprite_deer.png");
 const deerImg = load("deer.png");
 const deerOpenImg = load("deer_2.png");
+// built into this file, so nothing else has to sit next to index.html: deer_cry_1.png (mouth open), deer_cry_2.png (mouth shut), cloak_stand.png
+const deerCry1Img = load("data:image/png;base64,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");
+const deerCry2Img = load("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAM0AAADNCAYAAAAbvPRpAAAOSUlEQVR42u2d224jOQxEnUb+/5ezTxkEWl1IilRL1CGwDzszidu2SrwVi1+fz+fng2GY2B4+AgwDNBgGaDAM0GAYoMEwQINhGKDBMECDYYAGw06wbz6C9+znx07G+Pr64gN8yb6g0ZwFFsADaACK9xcKiADNLWD5+vpyBxYAIqc5Hiy/h7j2d1Ge6O/vBUR4mq2AUR7IVeGY1NOUzwOAPpScd85R3jqgPz8//55zR1ATngGWZbmK9ZnLZ2kBCiM8W5rMn3Cb93IrAER45g6YDIfqN2yrvRfCNkDjDphshwrgAJrQyljvMJ2YaPdyGoADaKZCl7cO0IpQcBSqAR4KAUvIkx4HbcdQkCIBnmbbw+EBGMt7ABSAxpy/zBxYj8Pu4WFaIdfMzxCqEZ5Ng6V1wCyHS1JsWAFG6XPc7JUeAPP/StLsgbD+fORNrgGM5D3c7HWg0TSIjaOb2eOmXV2hkxYspJ8BoLm8UlbzPLVD4xWWvEnirIVirbCsBxxL3kROc0lZ2dLcHDUQV97gXtW41u+4DThUz5wApzmUq0MeK+F05FWiixeAZuOBscgwqiwsnHzAakyJG4Hz3Jj0a29e6b/39Ea7NnZ3oRiR0xygBKPtc5xcopW819a/uSG/eZiH6YdTt9JQtB7nJs9DIaBye7ZK0r2DlO2GpT9zKWjKcu9s2dR6kLIewFu9zXMDYKzxuaU6lqlQMvPeMgPn+6acplV2ngFMJjG+VgNWW3HE0yRLZn9vz9/cpQWqiNK1V6/nbYqR90gCoDmgcuY1r7IiJDmxeYinSVb5iWYuex+YVXP6M7lLht4UnuZlwuHv68zkOytDHMacLwfNaEZkpZdoERx3Sqajw7+M3obm5mJN49Zr/Cb7qwFThn94ncu4ZztJJ7XYwNp9Nt6rBiN6VtLfi6c5qNQs4ZtFAUZSbVsxGRnpwVrPmdVrPbCaY3sMZR+oJeiRse+RtWfz3Cb0N/ICs1+0hGmgzaFWCgdq3v/fpuuK8BLQBHmX2pduEceYVahcxRaI+P3RHhfQJJva7I0HnHaI3i4nZw3Pvm8CRkuWqfVFn3w7tlYFrryECM8S9Fx+v8TRMNkq6kpUf2jVKHLvsyxHDAANlRtRmTtysC36d87oIUguJ0BzULgy4qBZvuxa4eHvsiTrvP3b/DEp6EeEzWwh2nNLufkvYEahm3auZtSHib51o3IHyeoNacgLaA6sjI2+XA/AeLyH3Q6YJG/RFFc+VM/OFgPUxvEzcyM7CAlaLgbLRGv2CtqTLfHvTWv2bkxLvyOyyib1OtpDKbn1tbK9vdzNClRAszjRby1qslA9PPsdGtBKABkxbWkJp8oyfVlqxtMc4mlqCbqlKub5hXvyszwSby/gtDzN39+RSuYqyzxNWcnpVXYkY8+aW77XSNR4MY1e9OjnLEUND/DWLq9shYAnc2NT+2XVZJ0il0C1tq+t2DdjbWZqStDWMj6geSmnaX1Zq0Z73z4kEgqLZWV6z8uWILFeXoDmJe/SKwxEjRL/vYlXHpIRz8xzqrKWH5ZjGXia5CvQtSFXLUTp5Tc99sHKRuBfUHvI6VpDS0CzMbfM60uU9Hlq3u7N0KRVAo7URWi9fsbwLG31zDPHsI4LW0OT2S0GtWdYuQXboygDaF4GzgwNxGPNx8ryb69f5bHgV1uKzzhX833rvs2Zmzg7By8iJ6N6lqA3E0nZb1WOog/OitfTfMZUzxIMmdWS4JUg9lqt7nGgV3gx+jRJPM3qg2UtBKyk/kexsLN6mu9bRAJPfT87HzaNnhye5qCZmh7z9o1xBU8d6tbA18r3J/U2bA04SIXmzbJnjXGt2axsyYfezCFa3DQ0Ath49onQEGg994h1XXLMVh/SHusAAfSD9c6yhAej0O0tys5tCpvft2wNmL2FLSLq0orWaIRB80zaiUuvqt1N+zyvYjl7foHaHMPjNvac7fcei/iwqPYuSo0mwZ1dwRG9HnDFepBbcpdr9tNo59nffC5LWOO9UtCbpMp+msM1z6Ji+LclY73GH1Yd5GysgCfbBrSoPSyz4oDeMy1eqzT+vqeIfKj8XjIA58myi8YyR7NqMM0SBnntvYxI3jXr3WsKnKcD51hGgGTGfcViI8skp6dg+lthp/VzXqUGhKcJjM2jlypFKGhKc7TdbnRymsRAiuC+rXiu8rWiihCfBeo/gGZjkEQ2PEt1mjcqdTv0gj7QaM4GToubNnMYpGsC3/KUHso0lt08GXlnKTyNh0K+JRco92p6j/pay8eSnaIaz1cTF6yVjz2+B0Cz6ZBX7UsvD5J0HZ5GEHyXRm9LZbPnJbyeP4tewHODkEYrNCl7CLUkugYsza06k5x7Ha6R56ldJK1crPU5Rm5zoE+zoBfS6mN4aBhrX781gq0FjnYhVOS0qrbYkE0w8MkGmFKjuAwzvDvT2o3Rlh2Zs8/pSWEp30tvz2nNm0Oj2ShMs5I2PQEb2e32IGiu6tu0QtIsIwRPlmlNbaxsbThKgBGxE8ey1a21tNeLwiMplszOIpHTbEZDr6n791RgrAoxb4l19A63hLVg6c1E5Y2AZuPBtJE3aYHSY6xZC3ZP4GiamtbP9UNzc2+wSMKZ3mEqwwmvOf+Pk1aAltjZWlneanZqvOmoXP+BRnOWpKv1MHqvopCs/IgEnKRyOGI3aNazZ/Y035nDsl4D1Cs/kYRpvbLszPImS3NRIk44Ao6k0JEZOE9mTyP9M01eIN27KV2AFCUcuEIIowXc7EzotPM0EYtrpSCLjuVrTdsI4qfWa2XdR3PVEFprp730BvfSBIsAlpSZHX2AW59x1iJAerHAWoNNktRG7+P0aPRZG7IRDeWyYpkZMOnDs9kvsEY0nAGShxSU5D1bvGnvz1rl6l6jlPAsSVGgdxPWQotRaCU9pCs9Va8pWYZQIxbEaFy79rM3jEOnZgRoGoKjcmyLcmPtzEeEMSNGtZSLZqXU3KIfcA1ovNYQztJL3trTqeWR3VAFIzxbPEYdDRBrqVjDr2t5mJtCLUAzMf8hBU455CZdqZHhAEo/O0BzKVtg5HGiS77RooIW76r57ABNcm9jZTBb1fCjDpoknJRITt2mYwZoNhNhj1zYqmUk957bksfcCqLn1kR/Rmy8NZeyq/RrjxOmkc6dJYkCmkReYnRgRom8RJVlZhuAl57z6O801cKbQzX6NI7bkSVzM9KxZ8nB7OkYeC9povyMpzGtjVg1EiAN9zRDZLsTQAHNgV5Fyn7e4cBE5TxWeg6guazrHz1hGVFFi1iL3vNumgsG0FzEL5MeBEkFqTxgliJD7XU8huKsaz9WbNEGNId7HukKcS0tpyd7ZBkLGIWVUq8xGjegEABoVD2K2oGyCPB5N04leYiUAiQpcuBlAI2K/j6jZBnFi5upvs2Eabd7HTyNQQo2Wj9A0z+RVr88wI2nATTT9HdNl1wz4eg5SlCTr9IsiIKkCWimwo3ewX87ZNE2XgnPAE14eFZ6ACsXy7JJWspQtryuZecN4RmeRiV5ZCFiWv8uahygVxHE0wAacyjTiu8tZeYVK/tmPI7mvZLvQKMZ6qB5EixnQ7NehU3aa5JoQEumO6HRXJ7PSKks3lpfMz87UzK29otu0WoGNIqtAhoPYlmO+1Y/R7v8qfdZ4Gno0wy5WzU959qf7bJ3csQUaA2uSXSYqZwRnokamj1QrZZZsr4XqYjGSF1H+jqAJrGwRk8VX7qqL2LicTb80fDSNIxpFDgJz0Qs55nkeZWn0VKBLOEXOQ2gEUsz1daHSzliLckkjWjGjIqOBBi19yXZIkB4hvbZ1F6YXtPTugrdKpqh9YpWciie5mLglBUxq7Srht4yGh0ehU8jTyDtL0m8Rm1pEzQaTD2MJp2GHBURWgn1KL+S6kt7Dc2RxwCa4S0+OsTWKpi2ZCtV7JzZPN2bs/FcJw9oLsxzrOFJeeBGw2Cajn1LhkpKCZKyCgAMsrTmUm9rw7N2VYdUb9nC9Rr9W0ujFtDgaZZVhXpK/ZIBL21YNGpMavTYAEzbvvkI9E2+8kB7La31mNHXNiC1umkYniZ0XUdvS/TK8e1R8xIDNEvCNWsly6olYFWs0RQG8C6AJhREtaqYZLDN62D2xq5HA2PS0QYM0EyDo3fQRt11bUI/u5hJ8jy9hVOAiZJzyI2uZRFrStNa4FhHsyP1qPE0WPUWt6jWWEE3mm/RqsxQEAA027Kha1383qoNza7NnhoN7GVAcwxwRj2eVu7QyjPK/8qfnZWgAjCAZgl4JE1Bafm5VWgYKeVYy9ore0eAhlxGPEdjyY8kGsuzxQGvtRuABjOXoCOX287qBIwKAZSYAc1S4ETmRh4cNM12NwADaJbKP61cXy55Ji1NB8AAmuPGB3gfgAY52+ABL4nwR/RCXWg00GiWJOrei25Hw23WCU4MT7Msl7AsdhrNvXgWCka0GwzQbE/qlChcStQvteo4GKDZKpnW7uKMCAdnVGcwQPO6poB105rHprI3St+ABvt4NEB75MyWOEcv96gBoyfqR6WM6tkxZeiRpnJPQ036/5pV6HgZPM32RYHWDd+aeRkxnluHXzIEB2DwNMdtjpYobHrlUtD+8TRpthH0ltz2eiitf9PLbQAKnuZ4byNZyV7mKS1vNdJ3hu6Pp0nLTxsBpvZvpIABLHiaFLs8RwUCj7yGfAbQpFyCWxMf9BYzBDCEZ2mEOMoV7KN1gr3iQO33ARg8TdreTSuHsey8qRUKMDxNqi3SPVa01NO0wj8Ag6fB8+BZAA2mW6E+UsEBMIAG8CCIAWgwjEIAhmGABsMADYYBGgwDNBgGaDAM0GAYBmgwDNBgGKDBMECDYYAGwzBAg2GABsMADYYBGgwDNBgGaDAMAzQYBmgwDNBg2CH2H2RRhLGERLsoAAAAAElFTkSuQmCC");
+const cloakImg = load("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAwCAYAAABwrHhvAAAByElEQVR42u1YvW6GMAy0ab6hz8OElIUn74LUqc/DUCE6lKAQEufsUMHQTPw4Pjt2nHOYdGMF5RhV2NHNgzWe98NI72/fNC+vrFD49/X5AetHDFj7YdwBiGg3oPa+GSJiOMTzoDj1NP2We950sCUHViIi7/3BKwBwlw1zpeTtCsAncCn2KXgsmxixwivQD+MBMCiujdTQeXlRyCHTNkS8bpnbIR4hnlvnOUmB9F4DR+dxbs/nJqE5IMlGRYrVpdi6ApefBVJiWRK204Kl5TZXijVGOasnmkST9D2/DqCKrYaydPZLSx9vtfQ5N0ocwcyINDlgJSTiSqCjxo4YJaBaQyJgEcvVaFhBGTQSHVlm5CTPQ2y99zQvOvBfInJKzBVKwta4a3TCpRg931M5Uymucf/WbQutQInpWiqlZDSXaPhfjWmaDti394b/BrhSArUcMBpu0NUmXEFIzIyoBRzVwemxW6pi2pCU5iZ3B8cVuDruSIF71jasNR1xUqV9QelfLSfUIcht0xohlTA4JiAID2hpQnIMi2uXkLFRmu4YoHOM3JIV2+7SkautHXzh9awJ49FXtUWCspGK0+2KINvemCDXOxZnbw/BD3pzGQP4NvMRAAAAAElFTkSuQmCC");
+const slamSound = loadSound("slam.mp3");   // the title card
 const speakImages = SPEAK_LAYERS.map(load);
 const bandFrames = BAND_SRC.map(load);
 const shockImages = {};
@@ -931,8 +937,11 @@ const BATTLES = {
     dodges: 5,                     // ...but she dodges your first 5 attacks (no damage), growing more tired each time
     start: () => startLillyIntro(),
     dying: [ { say: "What the fuck?" }, { say: "How?" }, { say: "This is bullshit." } ],
-    after: [ narrate("* Lilly fucking dies.") ],
-    win: () => { stopSong(HOPES, 1.4); changeScene(() => { scene = "end"; }, 1400); },
+    win: () => { stopSong(HOPES, 1.4); changeScene(startFinaleCreature, 1400); },   // no words after her dust: the creature from your room comes next
+  },
+  jacesFather: {   // the last fight: nothing to dodge, nothing to hit. He doesn't miss.
+    name: "Jace's Father", img: () => cloakImg, color: "#3a3a46", hp: 999, attacks: true, doom: true,
+    noSprite: true, arena: { scale: 2.4, H: 290, AX: 8, AY: 46, AW: 344, AH: 232 },   // no picture of him: the box fills the screen under the two HP bars
   },
 };
 
@@ -968,8 +977,130 @@ function drawLillyDoor() {
   if (ready(lillyImg)) ctx.drawImage(lillyImg, 0, 0, 23, 40, LILLY_DOOR.x, LILLY_DOOR.y, 23, 40);
   else { ctx.fillStyle = "#8e44ad"; ctx.fillRect(LILLY_DOOR.x, LILLY_DOOR.y, 23, 40); }
 }
+// ---- after Lilly: the creature from your room, the stranger at the front door, Jace's father, and the title card ----
+const fin = { st: "none", t0: 0, waiting: false };   // st: none | approach | cry | slash | shock | dust | gone
+const setFin = s => { fin.st = s; fin.t0 = performance.now(); };
+const FIN = { APPROACH_MS: 2200, SLASH_MS: 700, SHOCK_MS: 1500, DUST_MS: 2800 };
+const FINALE_CREATURE = [   // no stage directions: he walks up, pleads, you slash him
+  { run: () => setFin("cry") },
+  { say: "Good job..", name: "???", shake: 1 },
+  { say: "You aren’t gonna hurt me right?", name: "???", shake: 1 },
+  { say: "I helped you!", name: "???", shake: 1 },
+  { say: "I can still be of use!", name: "???", shake: 1 },
+  { say: "Please….", name: "???", color: "#fff", speed: 7, shake: 2 },
+  { say: "Please…", name: "???", color: "#fff", speed: 7, shake: 2 },
+  { say: "plea-", name: "???", color: "#fff", speed: 7, shake: 2 },
+  { run: () => { setFin("slash"); playSlash({ x: VIEW_W / 2 - 320, y: 250 - 320, w: 640, h: 640 }); } },   // the same slash gif as the rest of the game, over him
+];
+function startFinaleCreature() {   // black room, just you and him
+  scene = "finale"; setFin("approach"); fin.waiting = false; fin.talked = false;
+  stopMusic(); stopSong(REFUSE); stopSong(JUSTICE); stopSong(HOPES); LCS.on = false; soulFx.on = false;
+  Object.assign(riot, { on: false, havoc: false, cops: [], ending: false });
+  state.lillyAfter = false;
+}
+function updateFinale() {
+  if (scene !== "finale") return;
+  const t = performance.now() - fin.t0;
+  if (fin.st === "approach" && !fin.talked && t >= FIN.APPROACH_MS) { fin.talked = true; startDialog(FINALE_CREATURE, null, () => { fin.waiting = true; }); }   // the next scene waits for the dust to finish
+  else if (fin.st === "slash" && t >= FIN.SLASH_MS) { hideSlash(); setFin("shock"); }
+  else if (fin.st === "shock" && t >= FIN.SHOCK_MS) setFin("dust");
+  else if (fin.st === "dust" && t >= FIN.DUST_MS) setFin("gone");
+  if (fin.waiting && fin.st === "gone" && !dialog.open && !fade.active) { fin.waiting = false; changeScene(startStranger, 1000); }
+}
+function drawDust(img, x, y, size, p) {   // the picture comes apart from the top down and drifts off (p: 0 whole -> 1 all gone)
+  const n = 30, cell = img.naturalWidth / n, s = size / n;
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    const noise = ((Math.sin(r * 91.7 + c * 47.3) * 43758.5) % 1 + 1) % 1, n2 = ((Math.sin(r * 12.9 + c * 78.2) * 24634.6) % 1 + 1) % 1;
+    const a = Math.max(0, Math.min(1, (p * 1.5 - (r / n * 0.6 + noise * 0.2)) / 0.4));
+    if (a >= 1) continue;
+    ctx.globalAlpha = 1 - a;
+    ctx.drawImage(img, c * cell, r * cell, cell, cell, x + c * s + a * (30 + noise * 120), y + r * s - a * (40 + n2 * 160), s + 0.6, s + 0.6);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawFinale() {
+  ctx.setTransform(viewK, 0, 0, viewK, 0, 0);
+  const now = performance.now(), t = now - fin.t0;
+  const talking = dialog.open && dialog.mode === "text" && dialog.name === "???" && shownChars() < pageTotal();
+  let img = null, size = 410, alpha = 1, dx = 0, dy = 0, cy = 250;
+  if (fin.st === "approach") { const k = ease(Math.min(1, t / FIN.APPROACH_MS)); img = deerCry2Img; size = 150 + 260 * k; alpha = k; dx = Math.sin(now / 41) * 2; }
+  else if (fin.st === "cry") { img = talking && Math.floor(now / 130) % 2 ? deerCry1Img : deerCry2Img; dx = Math.sin(now / 37) * 3; dy = Math.cos(now / 53) * 2; }   // shaking with fear; his mouth moves while he pleads
+  else if (fin.st === "slash") img = deerCry2Img;
+  else if (fin.st === "shock" || fin.st === "dust") { img = ready(deerOpenImg) ? deerOpenImg : deerCry1Img; if (fin.st === "shock") dx = Math.sin(t / 18) * 9 * Math.max(0, 1 - t / 450); }   // deer_2.png: the shocked face
+  if (img && ready(img)) {
+    if (fin.st === "dust") drawDust(img, VIEW_W / 2 - size / 2, cy - size / 2, size, Math.min(1, t / FIN.DUST_MS));
+    else { ctx.globalAlpha = alpha; ctx.drawImage(img, VIEW_W / 2 - size / 2 + dx, cy - size / 2 + dy, size, size); ctx.globalAlpha = 1; }
+  }
+}
+
+// the mysterious stranger at the front door (bottom left of the bar: where the customer walked out at the start of the game)
+const STRANGER = { x: 36, y: 226 };        // his feet
+const STRANGER_STOP = { x: 36, y: 200 };   // your feet when you reach him
+const STRANGER_SCRIPT = [
+  { say: "You made some bad choices, kid. You turned around and killed the man who trusted you most. You slaughtered innocent men and women. You crushed the one who gave you power. But most importantly… you killed my son." },
+];
+function startStranger() {
+  scene = "bar"; state.mission = "stranger"; state.lillyAfter = false; state.knifeOnCounter = false;
+  fin.st = "none"; stopMusic();
+  Object.assign(riot, { on: false, havoc: false, cops: [], ending: false });
+  FRANK.gone = true; FRANK.following = false; FRANK.walking = false; FRANK.x = -300; FRANK.footY = -300; FRANK.cy = -312;
+  JACE.state = "dead"; teal.state = "gone"; DOOR.offset = -DOOR.slide; doorLaugh = 0;   // Jace is gone, the back door is open behind you
+  focus.on = false; focus.from = 0; focus.t0 = -1e9;
+  player.x = STREET_SPAWN.x; player.y = STREET_SPAWN.y;
+  walkActors([ { who: "player", speed: 55, path: [{ ...STRANGER_STOP }] } ],   // you walk up to him on your own
+    () => startDialog(STRANGER_SCRIPT, null, () => changeScene(() => startBattle("jacesFather"), 700), "Mysterious Stranger"));
+}
+function drawStranger() {
+  if (!ready(cloakImg)) { ctx.fillStyle = "#3a3a46"; ctx.fillRect(STRANGER.x - 8, STRANGER.y - 24, 16, 24); return; }
+  const w = cloakImg.naturalWidth / 2, h = cloakImg.naturalHeight / 2;   // half size
+  ctx.drawImage(cloakImg, Math.round(STRANGER.x - w / 2), STRANGER.y - h, w, h);
+}
+
+// Jace's father: the box fills with red, a white line cuts across it, and that's you. No death screen: a flash, black, then SLAM.
+const DOOM_AT = 1300;
+function doomStep() { if (B.tm > DOOM_AT) B.php = 0; }
+function drawDoom(AX, AY, AW, AH) {
+  const p = Math.min(1, B.tm / DOOM_AT);
+  ctx.fillStyle = "rgba(230,30,30," + (0.08 + 0.3 * p * (0.5 + 0.5 * Math.sin(B.tm / 50))).toFixed(3) + ")"; ctx.fillRect(AX, AY, AW, AH);
+}
+function doomed() {
+  B.bl = []; setBattle("doomed");
+  for (const s of songs.filter(s => s.want)) stopSong(s);
+  stopMusic(); stopSound(riserSound); stopSound(lendSound); stopSound(laughSound);
+  riot.flash = performance.now();
+  const sz = 120 * BT.scale, cx = BT.x + B.hx * BT.scale, cy = BT.y + B.hy * BT.scale;   // the slash gif lands on you
+  playSlash({ x: cx - sz / 2, y: cy - sz / 2, w: sz, h: sz });
+  setTimeout(hideSlash, 800);
+}
+// the end: black, then the title card slams in
+const CARD = { BLACK_MS: 2200 };
+let endCard = null;
+function startTitleCard() {
+  scene = "end"; endCard = { t0: performance.now(), slammed: false, slamAt: 0 };
+  stopMusic(); stopSong(REFUSE); stopSong(JUSTICE); stopSong(HOPES);
+}
+function updateTitleCard() {
+  if (scene !== "end" || !endCard || endCard.slammed || performance.now() - endCard.t0 < CARD.BLACK_MS) return;
+  endCard.slammed = true; endCard.slamAt = performance.now();
+  playSound(slamSound, VOL.sfx);
+}
+function drawTitleCard() {
+  if (!endCard.slammed) return;   // still black
+  const t = performance.now() - endCard.slamAt, title = GAME_TITLE.toUpperCase();
+  const k = 1 + 0.8 * Math.pow(Math.max(0, 1 - t / 140), 2), shake = Math.max(0, 1 - t / 600) * 16;
+  ctx.save();
+  ctx.translate(VIEW_W / 2 + (Math.random() * 2 - 1) * shake, VIEW_H / 2 + (Math.random() * 2 - 1) * shake); ctx.scale(k, k);
+  ctx.font = "bold 80px GameFont, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillStyle = "#000"; ctx.fillText(title, 5, 5);
+  ctx.fillStyle = "#f5d77a"; ctx.fillText(title, 0, 0);
+  ctx.restore();
+  const flash = Math.max(0, 1 - t / 300) * 0.9;
+  if (flash > 0) { ctx.fillStyle = "rgba(255,255,255," + flash.toFixed(3) + ")"; ctx.fillRect(0, 0, VIEW_W, VIEW_H); }
+  if (t > 2500) { ctx.font = "bold 18px GameFont, monospace"; ctx.fillStyle = "#aaa"; ctx.fillText("Press E, Space or Enter to return to the menu", VIEW_W / 2, VIEW_H - 24); }
+}
 // ---- Lilly's intro: an unskippable 21 second cutscene (Hopes and Dreams, souls, riser, flash) ----
-const LCS = { on: false, t0: 0, DUR: 21000, WHITE: 4000, HOLD: 1000, cue: 0, LEND_AT: 3500, lendDone: false }; // LEND_AT: when her voice clip starts (ms), half a second before the text
+const LCS = { on: false, t0: 0, DUR: 21000, WHITE: 4000, HOLD: 1000, cue:
+   0, LEND_AT: 3700, lendDone: false }; // LEND_AT: when her voice clip starts (ms), half a second before the text
 // each line appears at "at" ms and stays until the next one; narr lines have no speaker
 const LCS_CUES = [
   { at: 2000,  text: "I call upon you wayward souls!", souls: true },
@@ -1136,20 +1267,49 @@ function getGreyHeart() {
   return greyHeart = c;
 }
 // front: the half of the orbit that passes in front of her
+// Absorbing: from LCS_PULL_FROM the souls are drawn in one after another (SOUL_GAP apart, each taking SOUL_PULL of the pull time). Each spirals into her
+// chest, shrinks and fades, and is gone the moment it reaches her; she flares as every one lands and glows until the last is in.
+const SOUL_GAP = 0.08, SOUL_PULL = 0.44;
+const LIL_CHEST = { x: 0.468, y: 0.71 };   // where her chest is in her picture, as a fraction of its width and height (arms crossed, under the hood's neckline)
+function soulTarget() {   // the souls circle and sink into her chest. Worked out from her real picture, drawn the way drawEnemy draws it (345 tall, centred, top at 12)
+  const img = LILIMG.L1;
+  if (!img || !ready(img)) return { x: VIEW_W / 2, y: 190 };
+  const w = img.naturalWidth * 345 / img.naturalHeight;
+  return { x: VIEW_W / 2 - w / 2 + LIL_CHEST.x * w, y: 12 + LIL_CHEST.y * 345 };
+}
+function soulProgress(i, now) {   // 0 = still orbiting, 1 = absorbed
+  if (!LCS.on) return 0;
+  const raw = Math.max(0, Math.min(1, (now - LCS.t0 - LCS_PULL_FROM) / LCS_PULL_MS));
+  return Math.max(0, Math.min(1, (raw - i * SOUL_GAP) / SOUL_PULL));
+}
 function drawSouls(front) {
   if (!soulFx.on) return;
-  const now = performance.now(), heart = getGreyHeart();
-  const pull = LCS.on ? ease(Math.max(0, Math.min(1, (now - LCS.t0 - LCS_PULL_FROM) / LCS_PULL_MS))) : 0;
+  const now = performance.now(), heart = getGreyHeart(), C = soulTarget();
   for (let i = 0; i < SOUL_COUNT; i++) {
-    const a = now / 700 + i * Math.PI * 2 / SOUL_COUNT + pull * 6;
-    if ((Math.sin(a) >= 0) !== front) continue;
-    const x = VIEW_W / 2 + Math.cos(a) * 240 * (1 - pull), y = 190 + Math.sin(a) * 90 * (1 - pull);
-    const size = 1 - pull * 0.6;
-    ctx.globalAlpha = Math.min(1, (now - soulFx.t0) / 800);
+    const p = soulProgress(i, now);
+    if (p >= 1) continue;   // absorbed: gone
+    const e = ease(p), a = now / 700 + i * Math.PI * 2 / SOUL_COUNT + e * 6;
+    if (((Math.sin(a) >= 0) || p > 0.6) !== front) continue;   // on the way in they're drawn over her so you see them go into her
+    const x = C.x + Math.cos(a) * 240 * (1 - e), y = C.y + Math.sin(a) * 90 * (1 - e);
+    const size = 1 - e * 0.7;
+    ctx.globalAlpha = Math.min(1, (now - soulFx.t0) / 800) * (1 - ease(Math.max(0, (p - 0.65) / 0.35)));
     if (heart) ctx.drawImage(heart, x - 18 * size, y - 20 * size, 36 * size, 40 * size);
     else { ctx.fillStyle = "#999"; ctx.fillRect(x - 12 * size, y - 12 * size, 24 * size, 24 * size); }
   }
   ctx.globalAlpha = 1;
+  if (front && LCS.on) {   // her glow: grows while they come in, flares on each landing, fades out after the last
+    const t = now - LCS.t0 - LCS_PULL_FROM, land = i => (i * SOUL_GAP + SOUL_PULL) * LCS_PULL_MS, end = land(SOUL_COUNT - 1);
+    if (t > 0) {
+      let g = 0.18 * Math.min(1, t / end);
+      for (let i = 0; i < SOUL_COUNT; i++) { const d = t - land(i); if (d >= 0 && d < 400) g += 0.12 * (1 - d / 400); }
+      if (t > end) g *= Math.max(0, 1 - (t - end) / 1500);
+      if (g > 0.001) {
+        const r = 190 + Math.sin(now / 90) * 6, gr = ctx.createRadialGradient(C.x, C.y, 0, C.x, C.y, r);
+        gr.addColorStop(0, "rgba(255,235,255," + Math.min(1, g * 1.6) + ")"); gr.addColorStop(0.45, "rgba(190,110,255," + Math.min(1, g) + ")"); gr.addColorStop(1, "rgba(142,68,173,0)");
+        ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.fillStyle = gr; ctx.fillRect(C.x - r, C.y - r, r * 2, r * 2); ctx.restore();
+      }
+    }
+  }
 }
 
 // optional art from Olivarune: tries next to index.html, then in image/. Plain shapes are drawn if it's missing.
@@ -1199,10 +1359,14 @@ const LIL_FR = {
   slice: { down: ["sD1", "sD2", "sD3"], up: ["sD3", "sD2", "sD1"], left: ["sL1", "sL2", "sL3"], right: ["sL3", "sL2", "sL1"] },
   shoot: ["cock", "cock", "cock", "point", "point"],   // 5 frames, same as her 5 frame warning
 };
+const LIL_TALK = ["L1", "L2", "L3", "L2", "L1"], LIL_TALK_MS = 110;   // her mouth while she talks: L1, L2, L3, L2, L1, then round again
+function lillyTalk(ms) { return LIL_TALK[Math.floor(Math.max(0, ms) / LIL_TALK_MS) % LIL_TALK.length]; }
 function lillyKey() {   // which picture of her goes with what is happening right now
+  // her speech in a text box (the cutscene, "stand ready!", her last words): the mouth moves while the letters are still appearing
+  if (dialog.open && dialog.mode === "text" && dialog.name === "Lilly" && !dialog.narr && shownChars() < pageTotal()) return lillyTalk(performance.now() - dialog.start);
   if (B.ehp <= 0) return "L1";   // she's been killed: she stays in the talking picture through her last words, the dust and the end (never back to taunt)
-  if (LCS.on || (dialog.open && dialog.name === "Lilly")) return "L1";   // talking (her speech, the cutscene)
-  if (B.st === "talk") return "L1";   // her words at the start of her turn (the text in the box)
+  if (LCS.on || (dialog.open && dialog.name === "Lilly")) return "L1";   // between her words, or a narrator line: mouth closed
+  if (B.st === "talk") return lillyTalk(B.tm);   // her words at the start of her turn (the text in the box): same mouth cycle the whole time she's talking
   if (B.st === "evade") return B.tm < LIL.DODGE_MS ? (B.dodged % 2 ? "dodgeR" : "dodgeL") : (Math.floor((B.tm - LIL.DODGE_MS) / LIL.LAUNCH) % 2 ? "laugh2" : "laugh1");
   const a = B.ca;
   if (a && (B.st === "talk" || B.st === "dodge") && a.p < 2) {
@@ -1227,6 +1391,7 @@ function lillyLaughTick() {   // a "ha" on every second laugh picture
 // same numbers as Olivarune: a 360 x 215 battle screen with a 200 x 150 dodge box
 const BT = { W: 360, H: 215, AX: 80, AY: 50, AW: 200, AH: 150, scale: 1.65 };
 BT.x = (VIEW_W - BT.W * BT.scale) / 2;
+const BT_DEFAULT = { H: BT.H, AX: BT.AX, AY: BT.AY, AW: BT.AW, AH: BT.AH, scale: BT.scale };   // some fights (Jace's father) use a bigger box
 BT.y = VIEW_H - BT.H * BT.scale;
 const PMAX = 100, HIT_R = 11, GABAGOOL_HEAL = 30, BEER_DAMAGE = 10, DUST_MS = 2600;
 const B = { def: null, id: null, st: "off", tm: 0, sel: 0, php: PMAX, ehp: 0, shown: 0, gab: 5, round: 0,
@@ -1234,6 +1399,8 @@ const B = { def: null, id: null, st: "off", tm: 0, sel: 0, php: PMAX, ehp: 0, sh
 
 function startBattle(id) {
   const def = BATTLES[id];
+  Object.assign(BT, BT_DEFAULT, def.arena || {});
+  BT.x = (VIEW_W - BT.W * BT.scale) / 2; BT.y = VIEW_H - BT.H * BT.scale;   // lay the box out again (Jace's father uses a bigger one)
   scene = "battle";
   Object.assign(body, { crumble: 0, legs: 0, torso: 0, dust: 0, gone: false });
   Object.assign(B, { jacePose: null, silly: false, sillyEnd: null, phase2: false, born: performance.now(), stage: null, green: false, knifeTurn: 0, knives: [], shield: "up", hurt: -1e9, def, id, st: "menu", tm: 0, sel: 0, php: PMAX, ehp: def.hp, shown: def.hp, gab: 5, round: 0, dodged: 0,
@@ -1285,6 +1452,7 @@ function playDeathGif() {
 function hideDeath() { deathBox.style.visibility = "hidden"; try { deathVid.pause(); } catch (e) {} deathVidOn = false; }
 let deathMusic = { songs: [], bar: false };   // what was playing when you died, so retry can bring it back
 function loseBattle() {
+  if (B.def.doom) return doomed();   // Jace's father: no death screen, no retry
   B.bl = []; setBattle("dead");
   deathMusic = { songs: songs.filter(s => s.want), bar: music.t0 !== null };
   for (const s of deathMusic.songs) stopSong(s);   // all music stops the moment you die
@@ -1633,7 +1801,7 @@ function updateBattle(seconds) {
     if (keys.arrowdown || keys.s) B.hy += v;
     B.hx = Math.max(AX + 6, Math.min(AX + AW - 6, B.hx));
     B.hy = Math.max(AY + 6, Math.min(AY + AH - 6, B.hy));
-    if (B.stage) spawnLastRocks(dt); else if (B.def.cycles) lillyStep(dt); else if (B.def.rocks) throwRocks(dt); else spawnRocks(B.def.weak ? dt * 0.35 : dt);
+    if (B.stage) spawnLastRocks(dt); else if (B.def.doom) doomStep(); else if (B.def.cycles) lillyStep(dt); else if (B.def.rocks) throwRocks(dt); else spawnRocks(B.def.weak ? dt * 0.35 : dt);
     B.inv -= dt;
     for (const b of B.bl) {
       b.x += b.vx * dt / 16; b.y += b.vy * dt / 16;
@@ -1651,12 +1819,14 @@ function updateBattle(seconds) {
     if (B.php <= 0) loseBattle();
     else if (B.stage === "fading") { if (B.tm > LAST.ATTACK_MS && !B.bl.length) { B.bl = []; jaceSays("I WILL STRIKE YOU DOWN!", () => lastAttack("one")); } }
     else if (B.stage === "one") { if (B.thrown && !B.bl.length) { B.jacePose = "down"; setBattle("whole"); } } // he comes back together as the beaten, looking-down Jace for his last words
+    else if (B.def.doom) { /* the strike is coming: nothing else to do */ }
     else if (B.def.cycles) { if (B.lillyDone) { B.ca = null; setBattle("menu"); } }
     else if (B.def.rocks ? B.thrown >= B.def.rocks && !B.bl.length : B.tm > (B.def.weak ? 3500 : 7000)) { B.bl = []; if (B.def.volley && ++B.volley < B.def.volley) { B.round++; enemyTurn(); } else setBattle("menu"); }
   }
   else if (B.st === "bar") B.mk = (Math.sin(B.tm / 250 - Math.PI / 2) + 1) / 2;
   else if (B.st === "slash") { if (B.tm > slashMs) slashLands(); }
   else if (B.st === "dead") { if (B.tm > DEATH.gifMs) hideDeath(); if (B.tm > DEATH.boxMs) afterDeath(); }
+  else if (B.st === "doomed") { if (B.tm > 1800 && !fade.active) changeScene(startTitleCard, 1400); }
   else if (B.st === "evade") {
     lillyLaughTick();
     if (B.tm > LIL.EVADE_MS) {
@@ -1686,7 +1856,7 @@ function updateBattle(seconds) {
 
 function drawEnemy() {
   const spr = B.def.sprite ? B.def.sprite() : null, img = spr ? spr.img : B.def.img();
-  if (body.gone || (B.st === "over" && B.ehp <= 0 && !B.def.stands)) return;
+  if (body.gone || B.def.noSprite || (B.st === "over" && B.ehp <= 0 && !B.def.stands)) return;
   const has = ready(img);
   const crop = has && (spr ? spr.crop : B.def.crop);
   const nw = crop ? crop.w : has ? img.naturalWidth : 20, nh = crop ? crop.h : has ? img.naturalHeight : 36;
@@ -1777,7 +1947,7 @@ function drawBattle() {
   label("GABAGOOL x" + B.gab, 90, 33, "#fff", 10, "right");
 
   if (B.st === "dead" && !deathVidOn && ready(ART.heart)) ctx.drawImage(ART.heart, Math.round((B.green ? BT.AX + BT.AW / 2 : B.hx) - 9), Math.round((B.green ? BT.AY + BT.AH / 2 : B.hy) - 10), 18, 20);   // the heart stays until the video is up
-  if (dialog.open || B.st === "over" || B.st === "dead" || B.st === "dying" || B.st === "dust") return;
+  if (dialog.open || B.st === "over" || B.st === "dead" || B.st === "dying" || B.st === "dust" || B.st === "doomed") return;
 
   if (["talk", "dodge", "bar", "hit", "ate", "evade"].includes(B.st)) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.strokeRect(AX, AY, AW, AH); }
   if (B.green && (B.st === "talk" || B.st === "dodge")) {
@@ -1792,6 +1962,7 @@ function drawBattle() {
       else { ctx.fillStyle = "#bbb"; ctx.beginPath(); ctx.arc(b.x, b.y, 6, 0, Math.PI * 2); ctx.fill(); }
     }
     if (B.ca) drawLillyAtk(B.ca);
+    if (def.doom && B.st === "dodge") drawDoom(AX, AY, AW, AH);
     ctx.restore();
     if (!(B.st === "dodge" && B.inv > 0 && Math.floor(B.tm / 80) % 2)) {
       if (ready(ART.heart)) ctx.drawImage(ART.heart, Math.round(B.hx - 9), Math.round(B.hy - 10), 18, 20);
@@ -2121,7 +2292,7 @@ function updateJace(dt) {
 
 function interact() {
   if (fade.active) return;
-  if (scene === "end") { location.reload(); return; }
+  if (scene === "end") { if (!endCard || (endCard.slammed && performance.now() - endCard.slamAt > 2500)) location.reload(); return; }
   if (!dialog.open) { const t = talkTarget(); if (t) t.talk(); return; }
   if (dialog.mode === "choice") return confirmChoice();
   if (dialog.auto) return;   // cutscene text can't be skipped
@@ -2173,7 +2344,29 @@ function debugAfterJace() {
   changeScene(startLillyScene);
 }
 
+// DEBUG: press 7 to jump to the creature after Lilly dies, 6 for the stranger at the front door. Delete this and its lines below before release.
+function debugAfterLilly(toStranger) {
+  debugRedRoute();
+  dialog.open = false; dialog.queue = []; dialog.onEnd = null;
+  FRANK.gone = true;
+  changeScene(toStranger ? startStranger : startFinaleCreature);
+}
+// DEBUG: press 5 to jump to the end of Lilly's fight: her attacks are over, she's stopped dodging, and your next hit kills her.
+function debugLillyEnd() {
+  debugRedRoute();
+  dialog.open = false; dialog.queue = []; dialog.onEnd = null;
+  FRANK.gone = true;
+  changeScene(() => {
+    lillySeen = true; state.lillyAfter = false; state.lillyStarted = true;
+    startBattle("lilly");
+    B.cq = []; B.ca = null; B.dodged = B.def.dodges; playSong(HOPES);
+  }, 700);
+}
+
 addEventListener("keydown", e => {
+  if (e.key === "6" && !e.repeat && !(dialog.open && dialog.mode === "input")) { debugAfterLilly(true); return; }
+  if (e.key === "5" && !e.repeat && !(dialog.open && dialog.mode === "input")) { debugLillyEnd(); return; }
+  if (e.key === "7" && !e.repeat && !(dialog.open && dialog.mode === "input")) { debugAfterLilly(false); return; }
   if (e.key === "4" && !e.repeat && !(dialog.open && dialog.mode === "input")) { debugAfterJace(); return; }
   if (e.key === "3" && !e.repeat && !(dialog.open && dialog.mode === "input")) { debugRedRoute(); return; }
   if (e.key === "2" && !e.repeat && !(dialog.open && dialog.mode === "input")) { debugDayTwo(); return; }
@@ -2359,7 +2552,9 @@ function update(dt) {
   updateRiot(dt);
   updateWhite();
   updateLillyCutscene();
-  if (scene !== "battle" && slashBox.style.display !== "none") hideSlash(); // never leave it stuck on screen
+  updateFinale();
+  updateTitleCard();
+  if (scene !== "battle" && scene !== "finale" && slashBox.style.display !== "none") hideSlash(); // never leave it stuck on screen
   if (scene !== "battle" && deathVidOn) hideDeath();
   if (scene === "battle") { updateBattle(dt); return; }
   if (dialog.open || cutscene() || fade.active || peek.state !== "none") return;
@@ -2484,7 +2679,7 @@ function drawPlayer() {
   ctx.strokeRect(Math.round(player.x) + 0.5, Math.round(player.y) + 0.5, player.w - 1, player.h - 1);
 }
 function drawJace() {
-  if (!ready(jaceImg)) return;
+  if (!ready(jaceImg) || JACE.state === "dead") return;
   const turned = JACE.state === "button" || JACE.state === "opening" || JACE.state === "done";
   const f = turned ? JACE_FRAMES.front
           : (Math.floor(performance.now() / 200) % 2 ? JACE_FRAMES.walk : JACE_FRAMES.stand);
@@ -2517,6 +2712,7 @@ function drawNight() {
 }
 function drawEnd() {
   ctx.setTransform(viewK, 0, 0, viewK, 0, 0);
+  if (endCard) { drawTitleCard(); return; }
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.fillStyle = "#f5d77a"; ctx.font = "bold 56px GameFont, monospace";
   ctx.fillText("TO BE CONTINUED", VIEW_W / 2, VIEW_H / 2);
@@ -2623,6 +2819,11 @@ function draw() {
   if (phase === "menu") { drawMenu(); drawMissing(); drawFade(); return; }
 
   if (scene === "end") { drawEnd(); drawFade(); return; }
+  if (scene === "finale") {
+    drawFinale(); ctx.setTransform(viewK, 0, 0, viewK, 0, 0); drawMissing();
+    if (dialog.open && ready(boxImg)) drawDialog();
+    drawFade(); return;
+  }
   if (scene === "battle") {
     drawBattle(); ctx.setTransform(viewK, 0, 0, viewK, 0, 0); drawFlash(); drawMissing();
     if (dialog.open && ready(boxImg)) drawDialog();
@@ -2655,6 +2856,7 @@ function draw() {
   if (FRANK.gone) drawPlayer();
   else if (FRANK.footY <= playerFoot) { drawFrank(); drawPlayer(); } else { drawPlayer(); drawFrank(); }
 
+  if (scene === "bar" && state.mission === "stranger") drawStranger();   // he is nearer the bottom of the screen than you, so he is drawn over you
   if (riot.on && scene === "speakeasy") { drawCops(); drawPlayer(); }
   if (scene === "speakeasy" && state.lillyAfter) drawLillyDoor(); // she is always in front of you
 
