@@ -486,7 +486,7 @@ slashImg.style.cssText = "position:absolute;max-width:none";
 slashBox.appendChild(slashImg);
 slashImg.onerror = () => { if (++slashTry < SLASH_FILES.length) slashImg.src = SLASH_FILES[slashTry] + "?" + performance.now(); else slashMs = 400; };
 document.body.appendChild(slashBox);
-function playSlash(box) {   // box = { x, y, w, h } in screen units: slash something that isn't the enemy (the creature, or you)
+function playSlash(box, silent) {   // box = { x, y, w, h } in screen units: slash something that isn't the enemy (the creature, or you)
   const r = canvas.getBoundingClientRect(), k = r.width / VIEW_W;
   const spr = !box && B.def.sprite ? B.def.sprite() : null, img = box ? null : spr ? spr.img : B.def.img(), has = !!img && ready(img), crop = has && (spr ? spr.crop : box ? null : B.def.crop);   // same size maths as drawEnemy
   const nw = crop ? crop.w : has ? img.naturalWidth : 20, nh = crop ? crop.h : has ? img.naturalHeight : 36;
@@ -497,7 +497,7 @@ function playSlash(box) {   // box = { x, y, w, h } in screen units: slash somet
   Object.assign(slashImg.style, { width: 640 * s * k + "px", height: 358 * s * k + "px",   // the animation's middle is at (335, 201) in the gif: put that on the enemy's middle
     left: (ew / 2 - 335 * s) * k + "px", top: (eh / 2 - 201.5 * s) * k + "px" });
   slashTry = 0; slashImg.src = SLASH_FILES[0] + "?" + performance.now(); // new url each time so it starts from frame 1
-  playSound(slashSound, VOL.sfx);
+  if (!silent) playSound(slashSound, VOL.sfx);
 }
 function hideSlash() { slashBox.style.display = "none"; slashImg.removeAttribute("src"); }
 function playSound(a, volume) {
@@ -589,7 +589,7 @@ function updateNight() {
 // ---- talking blips, one per typed letter. Keys are the name shown on the text box. ----
 const VOICE_SRC = {
   "Lilly": ["DEV_boss/audio/L_voice.aac", "lilly.mp3"], "Jace": "jace.mp3", "Tony": "tony.mp3", "Adrian": "adrian.mp3",
-  "Gabriel": "gabrel.mp3", "Customer": "customer.mp3", "???": "deer.mp3",
+  "Gabriel": "gabrel.mp3", "Customer": "customer.mp3", "???": "deer.mp3", "Mysterious Stranger": "dad.mp3",
 };
 const VOICE_GAP_MS = 55; // shortest time between two blips, so fast text doesn't turn into a buzz
 const voices = {};
@@ -626,12 +626,13 @@ const KNIFE_POS = { x: 60, y: 44 }, KNIFE_SIZE = { w: 14.5, h: 13.5 };
 const LURKER = { x: 92.5, y: 25, w: 9, h: 16.6 }; // just a head, peering out of the dark
 // camera for the knife cutscene: frames the doors and the knife
 const FOCUS = { zoom: 3.2, x: 66, y: 42, anchorY: 260, ms: 900 };
-const focus = { on: false, from: 0, t0: 0 };
+const focus = { on: false, from: 0, t0: 0, target: null };   // target: where the camera looks (default FOCUS, the knife)
+const STRANGER_FOCUS = { zoom: 3, x: 36, y: 200, anchorY: 250, ms: 900 };   // you and the stranger, big, above the text box
 function focusAmount() {
   const k = ease(Math.min(1, (performance.now() - focus.t0) / FOCUS.ms));
   return focus.from + ((focus.on ? 1 : 0) - focus.from) * k;
 }
-function setFocus(on) { focus.from = focusAmount(); focus.on = on; focus.t0 = performance.now(); }
+function setFocus(on, target) { focus.from = focusAmount(); focus.on = on; focus.t0 = performance.now(); if (target !== undefined) focus.target = target; }
 const LURKER_CROP = { x: 50, y: 11, w: 105, h: 194 }; // the skull inside the 205 x 205 sprite
 const RAID_PLAYER = { x: 214, y: 122 }, RAID_FRANK = { x: 190, y: 122 };   // feet, where you come in
 const COUNTER_PLAYER = { x: 196, y: 118 }, COUNTER_FRANK = { x: 176, y: 118 };
@@ -1026,7 +1027,7 @@ function drawFinale() {
   if (fin.st === "approach") { const k = ease(Math.min(1, t / FIN.APPROACH_MS)); img = deerCry2Img; size = 150 + 260 * k; alpha = k; dx = Math.sin(now / 41) * 2; }
   else if (fin.st === "cry") { img = talking && Math.floor(now / 130) % 2 ? deerCry1Img : deerCry2Img; dx = Math.sin(now / 37) * 3; dy = Math.cos(now / 53) * 2; }   // shaking with fear; his mouth moves while he pleads
   else if (fin.st === "slash") img = deerCry2Img;
-  else if (fin.st === "shock" || fin.st === "dust") { img = ready(deerOpenImg) ? deerOpenImg : deerCry1Img; if (fin.st === "shock") dx = Math.sin(t / 18) * 9 * Math.max(0, 1 - t / 450); }   // deer_2.png: the shocked face
+  else if (fin.st === "shock" || fin.st === "dust") { img = ready(deerOpenImg) ? deerOpenImg : deerCry1Img; if (fin.st === "shock") { const k = Math.max(0, 1 - t / 800); dx = Math.sin(t / 22) * 26 * k; dy = Math.cos(t / 31) * 8 * k; } }   // deer_2.png: the shocked face
   if (img && ready(img)) {
     if (fin.st === "dust") drawDust(img, VIEW_W / 2 - size / 2, cy - size / 2, size, Math.min(1, t / FIN.DUST_MS));
     else { ctx.globalAlpha = alpha; ctx.drawImage(img, VIEW_W / 2 - size / 2 + dx, cy - size / 2 + dy, size, size); ctx.globalAlpha = 1; }
@@ -1037,7 +1038,9 @@ function drawFinale() {
 const STRANGER = { x: 36, y: 226 };        // his feet
 const STRANGER_STOP = { x: 36, y: 200 };   // your feet when you reach him
 const STRANGER_SCRIPT = [
-  { say: "You made some bad choices, kid. You turned around and killed the man who trusted you most. You slaughtered innocent men and women. You crushed the one who gave you power. But most importantly… you killed my son." },
+  { say: "You made some bad choices, kid. You turned around and killed the man who trusted you most. You slaughtered innocent men and women. You crushed the one who gave you power." },
+  { say: "But most importantly…" },
+  { say: "you killed my son.", shake: 2 },
 ];
 function startStranger() {
   scene = "bar"; state.mission = "stranger"; state.lillyAfter = false; state.knifeOnCounter = false;
@@ -1045,10 +1048,10 @@ function startStranger() {
   Object.assign(riot, { on: false, havoc: false, cops: [], ending: false });
   FRANK.gone = true; FRANK.following = false; FRANK.walking = false; FRANK.x = -300; FRANK.footY = -300; FRANK.cy = -312;
   JACE.state = "dead"; teal.state = "gone"; DOOR.offset = -DOOR.slide; doorLaugh = 0;   // Jace is gone, the back door is open behind you
-  focus.on = false; focus.from = 0; focus.t0 = -1e9;
+  focus.on = false; focus.from = 0; focus.t0 = -1e9; focus.target = null;
   player.x = STREET_SPAWN.x; player.y = STREET_SPAWN.y;
   walkActors([ { who: "player", speed: 55, path: [{ ...STRANGER_STOP }] } ],   // you walk up to him on your own
-    () => startDialog(STRANGER_SCRIPT, null, () => changeScene(() => startBattle("jacesFather"), 700), "Mysterious Stranger"));
+    () => { setFocus(true, STRANGER_FOCUS); startDialog(STRANGER_SCRIPT, null, () => changeScene(() => { setFocus(false, null); focus.from = 0; startBattle("jacesFather"); }, 700), "Mysterious Stranger"); });
 }
 function drawStranger() {
   if (!ready(cloakImg)) { ctx.fillStyle = "#3a3a46"; ctx.fillRect(STRANGER.x - 8, STRANGER.y - 24, 16, 24); return; }
@@ -1069,7 +1072,8 @@ function doomed() {
   stopMusic(); stopSound(riserSound); stopSound(lendSound); stopSound(laughSound);
   riot.flash = performance.now();
   const sz = 120 * BT.scale, cx = BT.x + B.hx * BT.scale, cy = BT.y + B.hy * BT.scale;   // the slash gif lands on you
-  playSlash({ x: cx - sz / 2, y: cy - sz / 2, w: sz, h: sz });
+  playSlash({ x: cx - sz / 2, y: cy - sz / 2, w: sz, h: sz }, true);   // no slash sound here: death.mp3 plays instead
+  playSound(deathSound, VOL.sfx);
   setTimeout(hideSlash, 800);
 }
 // the end: black, then the title card slams in
@@ -2202,8 +2206,9 @@ function peekAmount() {
 function camera() {
   const f = scene === "bar" ? focusAmount() : 0;
   if (f > 0) {
-    const z = 1 + (FOCUS.zoom - 1) * f;
-    return { z, tx: f * (VIEW_W / 2 - FOCUS.x * SCALE * FOCUS.zoom), ty: f * (FOCUS.anchorY - FOCUS.y * SCALE * FOCUS.zoom) };
+    const F = focus.target || FOCUS;
+    const z = 1 + (F.zoom - 1) * f;
+    return { z, tx: f * (VIEW_W / 2 - F.x * SCALE * F.zoom), ty: f * (F.anchorY - F.y * SCALE * F.zoom) };
   }
   const e = peekAmount();
   const wx = DOOR_WINDOW.x + DOOR_WINDOW.w / 2, wy = DOOR_WINDOW.y + DOOR_WINDOW.h / 2;
