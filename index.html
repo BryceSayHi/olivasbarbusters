@@ -218,7 +218,7 @@ for (const [cx, w] of [[132, 16], [183, 22], [234, 16], [285, 16]]) SPEAK_STOOLS
 const SPEAK_SOLIDS = [...SPEAK_WALLS, ...SPEAK_FURNITURE, ...SPEAK_STOOLS];
 
 const MUSIC = {
-  startDelayMs: 3000,
+  startDelayMs: 0,
   volume: 1,
   fadeOutMs: 700,
   fadeInMs: 1500,
@@ -261,6 +261,7 @@ function updateMusic() {
 function startMusic() {
   music.t0 = performance.now(); music.current = -1;
   if (!music.timer) music.timer = setInterval(updateMusic, 200);
+  updateMusic();   // play now, not on the next timer tick
 }
 function bandLines() {
   const tr = MUSIC.tracks[Math.max(0, music.current)];
