@@ -31,6 +31,7 @@ const VOL = (() => {
 function saveVolume() { try { localStorage.setItem(VOL_KEY, JSON.stringify(VOL)); } catch (e) { console.warn("Could not save volume", e); } }
 function applyVolumes() {
   if (laughSound) laughSound.volume = VOL.sfx;
+  if (laugh2Sound) laugh2Sound.volume = VOL.sfx;
   if (clickSound) clickSound.volume = VOL.sfx;
   for (const a of musicAudio) if (a) a.volume = MUSIC.volume * VOL.music * music.duck;
   for (const song of songs) if (song.gain) song.gain.gain.value = VOL.music;
@@ -102,6 +103,11 @@ const PEEK = {
 };
 const LAUGH_SRC = "laugh.mp3";
 const laughSound = (() => { try { const a = new Audio(LAUGH_SRC); a.preload = "auto"; return a; } catch (e) { return null; } })();
+const laugh2Sound = (() => { try { const a = new Audio("laugh_2.mp3"); a.preload = "auto"; return a; } catch (e) { return null; } })();   // the bedroom visitor's laugh
+function playLaugh2() {
+  if (!laugh2Sound) return;
+  try { laugh2Sound.volume = VOL.sfx; laugh2Sound.currentTime = 0; const p = laugh2Sound.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+}
 function playLaugh() {
   if (!laughSound) return;
   try { laughSound.volume = VOL.sfx; laughSound.currentTime = 0; const p = laughSound.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
@@ -282,8 +288,11 @@ const FRANK_INTRO = [
   { say: "Oh yeah {name}! I remember you… you did… something" },
   { say: "Hey, did you know this place is a restaurant and deli? Unfortunately we’ve had word this might be one of those speakeasies. Wait, do you know what those are?" },
   { choice: [
-      { label: "Yes", then: [ { say: "placeholder" } ] },
-      { label: "No",  then: [] },
+      { label: "Yes", then: [] },
+      { label: "No",  then: [
+          { say: "A speakeasy was a secret, illegal bar from the 1920s Prohibition era, hidden behind regular storefronts to dodge the cops. You usually needed a password to get in and had to keep your voice down, thus the name “speak easy”." },
+          { say: "Now that Prohibition is back they have been quite the rage recently…" },
+      ] },
   ] },
   { say: "Alright, well as much as I like this place I have to do some undercover work to find if it is or not… You know, the Accident Police Department has been in need of some new blood recently. What do you say, wanna join the good guys?" },
   { choice: [
@@ -578,7 +587,7 @@ function goToBedroom() {
 function updateNight() {
   if (scene !== "bedroom" || dialog.open || fade.active) return;
   const t = performance.now() - creature.t0;
-  if (creature.state === "laugh" && t >= nightLaughMs()) setCreature("gone");
+  if (creature.state === "laugh" && t >= bedroomLaughMs()) setCreature("gone");
   else if (creature.state === "gone" && t >= SILENCE_MS) {
     setCreature("none");
     startDialog([ { say: "* It's gone… you never fall back asleep.", narr: true } ], null,
@@ -617,8 +626,9 @@ function speakTick() {
   if (/[\p{L}\p{N}]/u.test(fresh)) playVoice(dialog.name);
 }
 
-const playNightLaugh = () => playLaugh();
-const nightLaughMs = () => laughSound && laughSound.duration > 0 && isFinite(laughSound.duration) ? laughSound.duration * 1000 : LAUGH_MS;
+const playNightLaugh = () => playLaugh2();
+const nightLaughMs = () => laughSound && laughSound.duration > 0 && isFinite(laughSound.duration) ? laughSound.duration * 1000 : LAUGH_MS;   // door laugh (laugh.mp3)
+const bedroomLaughMs = () => laugh2Sound && laugh2Sound.duration > 0 && isFinite(laugh2Sound.duration) ? laugh2Sound.duration * 1000 : LAUGH_MS;
 
 // ---- the next day: the raid, and the knife by the door ----
 const KNIFE_POS = { x: 60, y: 44 }, KNIFE_SIZE = { w: 14.5, h: 13.5 };
@@ -694,9 +704,11 @@ const KNIFE_SCRIPT = [
   { choice: [
       // state.route decides the ending: "bad" or "good". Check it in later scenes.
       { label: "Paint the world red", then: [ { run: () => { state.route = "bad"; state.hasKnife = true; state.knifeOnCounter = false; } } ] },
-      { label: "Pave your own path",  then: [ { run: () => { state.route = "good"; } } ] },
+      { label: "Pave your own path",  then: [ { say: "* This path is under construction and incomplete.", narr: true } ] },   // not built yet: asks again
   ] },
 ];
+// after the "under construction" line, go back to "Take it?" and the same two options
+KNIFE_SCRIPT[KNIFE_SCRIPT.length - 1].choice[1].then.push(...KNIFE_SCRIPT.slice(-2));
 function walkThroughDoor() {
   walkActors([ { who: "player", speed: 60, path: [{ x: DOORWAY.x, y: KNIFE_STOP.y }, { ...DOORWAY }] } ],
              () => changeScene(() => { if (state.route === "bad") startEvilBar(); else scene = "end"; }, 1400));
@@ -835,8 +847,8 @@ function everythingStops() {
   startDialog([
     narrate("* Everything stops. The police see what you have done."),
     { say: "What did you-", name: "Officer" },
-    { run: () => { riot.flash = performance.now(); for (const c of riot.cops) c.dust = riot.flash; } },
-    narrate("* In a flash they all die. The blood is on your hands.", { color: RED }),
+    { run: () => { riot.flash = performance.now(); for (const c of riot.cops) c.dust = riot.flash; state.evil = true; } },   // you look like main_evil.png until you next move
+    narrate("* The blood is on your hands.", { color: RED }),
   ], null, () => { riot.ending = true; });
 }
 function updateRiot(dt) {
@@ -853,12 +865,13 @@ function updateRiot(dt) {
     if (d) { c.x += (gx - c.x) / d * step; c.y += (gy - c.y) / d * step; }
   }
 }
-function drawCops() { // blue placeholders; x, y are the feet
+const copImg = Object.assign(new Image(), { src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABEAAAAkCAYAAABv2tHkAAAB5ElEQVR4XpVWS0oDQRCtmgyK0QOIoheQgAaiuHHlGdwqgqcSxGw9gysRRAMqBC9gUFxLyEIy09K/mpru6mTmwcDQVfX6VXX1BzOQgQhKsKASRvPQsQQbvLHWiTims8LYMgDkRvRKKLgbB4eYzgozlAPgHMCSSARPt9dR8PHFVW3MkZEQ4AokAo3UeFTXlKOHZK+RLCNIEREJJ+idXYrrzse5v14qNb67EYOaQBOneq0VomZLpcIRKkfNMncpeYJF6XEf94+8fVvVxtUCS7sNLHQLN0lFwxNQbMf9dhXA48N91js51eQGPC0+QQcRC7ad0ZOsuy3+y5acB3pCPRaR1Ba5rM4QqbhBupRORVKCGgzOaSVHo2HUK4LdEFmSEtT2Tr9Vg2l8TV4NBzXb1mZvIcnzyxCODiuljMTuHa9CM0uKJp9mRoOd3X7NT8cYJV6FHpAVVSTazv2I5PtnTDPxfz57BevL/RoqqSNUYmrCXZqsklsVglHCu1GuSayEx0TniVSTZYjS4V2ZQtDNSBePPlkKJd6/KVRHQeixd7C/TD18vL3XfPLSbeNM0TFC4M4RObvEk6e9JVhBwFXzhbNz5OY6t5e6gL+gixhYQFJJG9QeK2H3mvOmQvhGIhtXIj2vFoH8/wGERcidyCQyLAAAAABJRU5ErkJggg==" });   // cop sprite (17 x 36), built in
+const COP = { w: 14, h: 29 };   // size in the bar: the same height as you
+function drawCops() { // x, y are the feet
   for (const c of [...riot.cops].sort((a, b) => a.y - b.y)) {
-    const w = 12, h = 18, x = Math.round(c.x - w / 2), y = Math.round(c.y - h);
+    const { w, h } = COP, x = Math.round(c.x - w / 2), y = Math.round(c.y - h);
     if (!c.dust) {
-      ctx.fillStyle = "#2456d6"; ctx.fillRect(x, y, w, h);
-      ctx.strokeStyle = "#0d2466"; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+      if (ready(copImg)) ctx.drawImage(copImg, x, y, w, h);
       continue;
     }
     // crumble to dust from the head down, the same way as in battle
@@ -867,9 +880,9 @@ function drawCops() { // blue placeholders; x, y are the feet
       const noise = ((Math.sin(r * 91.7 + q * 47.3) * 43758.5) % 1 + 1) % 1;
       const a = Math.max(0, (t - (r / rows * 0.55 + noise * 0.15)) / 0.3);
       if (a >= 1) continue;
-      const size = 2 * (1 - a * 0.6);
-      ctx.globalAlpha = 1 - a; ctx.fillStyle = "#2456d6";
-      ctx.fillRect(x + q * 2 + a * (2 + noise * 8), y + r * 2 - a * (1 + noise * 6), size, size);
+      const size = 1 - a * 0.6, pw = w / cols, ph = h / rows;
+      ctx.globalAlpha = 1 - a;
+      if (ready(copImg)) ctx.drawImage(copImg, q * 17 / cols, r * 36 / rows, 17 / cols, 36 / rows, x + q * pw + a * (2 + noise * 8), y + r * ph - a * (1 + noise * 6), pw * size, ph * size);
     }
     ctx.globalAlpha = 1;
   }
@@ -912,7 +925,7 @@ const BATTLES = {
     win: () => changeScene(startAftermath, 1400),
   },
   officer: {
-    name: "Officer", img: () => ({ complete: false }), color: "#2456d6", hp: 100, damage: 50,
+    name: "Officer", img: () => copImg, color: "#2456d6", hp: 100, damage: 50,
     attacks: true, youFirst: true, weak: true, rocks: 3,   // rocks: throws this many slow ones
     win: () => changeScene(everythingStops, 700),
   },
@@ -971,11 +984,11 @@ function startLillyBlock(fromDoor) {
     { say: "You… you have ruined my business! My hopes and dreams, reduced to ashes alongside my friends!" },
   ], null, () => changeScene(() => { state.lillyAfter = false; startBattle("lilly"); }, 700), "Lilly");
 }
-// lilly.png is 51x40: front-facing figure on the left (used here and in the fight), back view on the right
+// lilly.png is 51x40: front-facing figure on the left (used in the fight), back view on the right (used here at the door)
 const LILLY_DOOR = { x: 19, y: 118 };                      // top-left of her sprite, in front of the bar door
 const LILLY_BLOCK = { x: 22, y: 150, w: 16, h: 8 };        // she is solid, so you can't squeeze past
 function drawLillyDoor() {
-  if (ready(lillyImg)) ctx.drawImage(lillyImg, 0, 0, 23, 40, LILLY_DOOR.x, LILLY_DOOR.y, 23, 40);
+  if (ready(lillyImg)) ctx.drawImage(lillyImg, 28, 0, 23, 40, LILLY_DOOR.x, LILLY_DOOR.y, 23, 40);
   else { ctx.fillStyle = "#8e44ad"; ctx.fillRect(LILLY_DOOR.x, LILLY_DOOR.y, 23, 40); }
 }
 // ---- after Lilly: the creature from your room, the stranger at the front door, Jace's father, and the title card ----
@@ -1069,7 +1082,7 @@ function drawDoom(AX, AY, AW, AH) {
 function doomed() {
   B.bl = []; setBattle("doomed");
   for (const s of songs.filter(s => s.want)) stopSong(s);
-  stopMusic(); stopSound(riserSound); stopSound(lendSound); stopSound(laughSound);
+  stopMusic(); stopSound(riserSound); stopSound(lendSound); stopSound(laughSound); stopSound(laugh2Sound);
   riot.flash = performance.now();
   const sz = 120 * BT.scale, cx = BT.x + B.hx * BT.scale, cy = BT.y + B.hy * BT.scale;   // the slash gif lands on you
   playSlash({ x: cx - sz / 2, y: cy - sz / 2, w: sz, h: sz }, true);   // no slash sound here: death.mp3 plays instead
@@ -1460,7 +1473,7 @@ function loseBattle() {
   B.bl = []; setBattle("dead");
   deathMusic = { songs: songs.filter(s => s.want), bar: music.t0 !== null };
   for (const s of deathMusic.songs) stopSong(s);   // all music stops the moment you die
-  stopMusic(); stopSound(riserSound); stopSound(lendSound); stopSound(laughSound);
+  stopMusic(); stopSound(riserSound); stopSound(lendSound); stopSound(laughSound); stopSound(laugh2Sound);
   playDeathGif();
   playSound(deathSound, VOL.sfx);
 }
@@ -2318,13 +2331,14 @@ function handleInputKey(e) {
 
 // DEBUG: press 2 to jump straight to day two. Delete this and its line below before release.
 function debugDayTwo() {
+  state.evil = false;
   dialog.open = false; dialog.queue = []; dialog.onEnd = null;
   act.moves = []; act.then = null;
   fade.active = false; fade.then = null;
   peek.state = "none"; peek.eyes = 0;
   focus.on = false; focus.from = 0; focus.t0 = -1e9;
   stopMusic(); stopSong(REFUSE); stopSong(JUSTICE); stopSong(HOPES); LCS.on = false; stopSound(riserSound); stopSound(lendSound); WHITE.t0 = null;
-  for (const a of [laughSound]) if (a) { try { a.pause(); } catch (e) {} }
+  for (const a of [laughSound, laugh2Sound]) if (a) { try { a.pause(); } catch (e) {} }
   for (const k in keys) keys[k] = false;
   Object.assign(state, { route: null, hasKnife: false, hasTranqGun: false });
   FRANK.met = true; FRANK.trail = [];
@@ -2336,7 +2350,7 @@ function debugDayTwo() {
 function debugRedRoute() {
   debugDayTwo(); // clears whatever is going on and sets up day two
   dialog.open = false; dialog.queue = []; dialog.onEnd = null;
-  Object.assign(state, { route: "bad", hasKnife: true, hasTranqGun: true, knifeOnCounter: false });
+  Object.assign(state, { route: "bad", hasKnife: true, hasTranqGun: true, knifeOnCounter: false, evil: false });
   Object.assign(riot, { on: false, havoc: false, cops: [], ending: false, flash: -1e9 });
   startEvilBar();
 }
@@ -2676,7 +2690,32 @@ function drawFrank() {
   const bob = FRANK.walking && Math.floor(performance.now() / 140) % 2 ? -1 : 0;
   ctx.drawImage(frankImg, Math.round(FRANK.x - fw / 2), Math.round(FRANK.footY - fh) + bob, fw, fh);
 }
+// you: 12 x 18 sprites (main_fwd / main_left / main_right / main_back, and main_evil right after the flash that kills the cops, until you move).
+// They are built into this file with a see-through background. (Reading pixels of separate image files is blocked when a game is opened straight from a folder, so they are not loaded from disk.)
+const PLAYER_IMGS = {
+  fwd: Object.assign(new Image(), { src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAASCAYAAABvqT8MAAAAuElEQVR4XmNkwAT/0YQYkfkoHAYGhv88XMwo6r98+wviw9UxIcliKAYBqAFwW5Ft+H951TwsLmRg0A1LgtvCgq4CKgkH6IZg+AFdAbLpKJ5B9gsxoQRXxBZUxHA2Qgesx3jFFYZf6/pQQhUUSv9BikAARoMUgjCyGFTuPzhY0UzBCmBqwBpwBScygKlBjjiiAChYUTyMDSA7GSWmCVgBVoviJDWVBDCGAXQ+hgZiAFmeBgFC7ocBRgA1bzQbKng1dAAAAABJRU5ErkJggg==" }),
+  left: Object.assign(new Image(), { src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAASCAYAAABvqT8MAAAAh0lEQVR4XmNkwAT/0YQYkfkoHAYGhv88XMwo6r98+wviw9UxYbEBL8DQcHzBbDAmFoDcD8aXV80DOQ/GhwMMP1xeNQ/FcN2wJBQ/oGsAexxfKKH74T9bUBFcPZSNYgDloUQI0N4GFmxOQPY4OqA4WMFATSUBjLEBij39H5fJMICRlrA4A0UNALi4H6qhy+uVAAAAAElFTkSuQmCC" }),
+  right: Object.assign(new Image(), { src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAASCAYAAABvqT8MAAAAhklEQVR4XmNkwAT/0YQYkfkoHAYGhv88XMwo6r98+wviw9UxYbEBL2DBJXt8wWywlG5YEl4DQE76f3nVPJA/kDEcYPjh8qp5KCZCbYCrQ9cA9ji+UEL39H+2oCK4eigbxQCSQ2kQasAaccgeRwcUBysYqKkkgDE2QN1QgtqCEnHE+AElPwAAcwsej4EqABAAAAAASUVORK5CYII=" }),
+  back: Object.assign(new Image(), { src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAASCAYAAABvqT8MAAAAqElEQVR4XmNkwAT/0YQYkfkoHAYGhv88XMwo6r98+wviw9UxIcliKAYBqAFwW5E1EAVI1oDhh8ur5qHYpBuWhOIHdA1gjxMTSnBFbEFFDGcjdMB6jFdcYfi1rg8lVEF++A9SBAIwGqQQhJHFoHL/wZ5GMwUrgKkBa0D3KDYAU0NWsKJ4GBtAdjJysKIHJzoAq0VxkppKAhjDADofQwMxgCxPY0sOuAAjAE8dLRqHZwVBAAAAAElFTkSuQmCC" }),
+  evil: Object.assign(new Image(), { src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAASCAYAAABvqT8MAAAArElEQVR4XmNkwAT/0YQYkfkoHAYGhv88XMwo6r98+wviw9UxoVvw+dtfBlHef2BMDPh/edU8MAbZpijOCKbxaYQpAGvCpgHDD5dXzUMxUDcsCcUP6BrAHscXSuie/s8WVARXD2WjGIARSoQAyRpYQCYunPEaxdr4dX04LQLbEJ8his3zWAFGsCJ7GgR+QWyDq6M4WMFATSUBjLEBkkMJI+JwmQwDGJ7G4gwUNQCbuzQj8fw2YQAAAABJRU5ErkJggg==" }),
+};
+const playerLook = { dir: "fwd", lx: null, ly: null, moving: false };
+const PLAYER_SCALE = 1.6; // drawn at about 19 x 29 (20% smaller than before); the 12 x 18 box you collide with doesn't change
 function drawPlayer() {
+  if (playerLook.lx !== null) {   // face the way you last moved (walking by yourself in cutscenes counts too)
+    const mx = player.x - playerLook.lx, my = player.y - playerLook.ly;
+    playerLook.moving = Math.abs(mx) > 0.01 || Math.abs(my) > 0.01;
+    if (playerLook.moving) playerLook.dir = Math.abs(mx) > Math.abs(my) ? (mx < 0 ? "left" : "right") : (my < 0 ? "back" : "fwd");
+  }
+  playerLook.lx = player.x; playerLook.ly = player.y;
+  if (playerLook.moving) state.evil = false;   // the evil look only lasts until you start walking again
+  const img = state.evil ? PLAYER_IMGS.evil : PLAYER_IMGS[playerLook.dir];
+  if (ready(img)) {   // feet stay on the bottom of the box, centred; same little hop as Frank while walking
+    const sw = img.naturalWidth * PLAYER_SCALE, sh = img.naturalHeight * PLAYER_SCALE;
+    const bob = playerLook.moving && Math.floor(performance.now() / 140) % 2 ? -1 : 0;
+    ctx.drawImage(img, Math.round(player.x + player.w / 2 - sw / 2), Math.round(player.y + player.h - sh) + bob, sw, sh);
+    return;
+  }
   ctx.fillStyle = "#888";
   ctx.fillRect(Math.round(player.x), Math.round(player.y), player.w, player.h);
   ctx.strokeStyle = "#444";
